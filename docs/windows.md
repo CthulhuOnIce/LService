@@ -59,7 +59,7 @@ Uninstalling stops and removes the service and the firewall rules, and keeps you
 | Self-update: a release is found, downloaded, checked against its minisign signature and swapped in; a build signed by another key, or no key, is refused | Unit tests on all three OSes, against a local fake release server |
 | Self-update of the installed service: `lservice.exe update` replaces `C:\Program Files\LService\lservice.exe` while the service is running it, a tampered download is refused with the exe untouched, the service comes back on the new binary after a restart and deletes `lservice.old` | CI on `windows-latest` (MSI install, fake signed release) |
 | The same on Linux under systemd, with the release signed by the `minisign` tool and a password-protected key exactly as `release.yml` signs | CI on `ubuntu-latest` |
-| The release build: all four binaries and the MSI build from `release.yml` (manual run, nothing published) | See the release dry run below |
+| The release build: `release.yml` builds all four binaries and the MSI; each is signed and verified with minisign as the publish job does; the Linux binary starts on a bare Debian image with only `libpulse0` | Manual run of `release.yml` (nothing published) |
 | The same install, restart and uninstall checks for a systemd system service (Linux) and a LaunchAgent (macOS) | CI on `ubuntu-latest` and `macos-latest` |
 | Session-user processes, DXGI capture, `SendInput`, hardware encoders, `SendSAS`, privacy mode, `tscon`, the setup dialog | **Not yet verified on real hardware.** Use the checklist below. |
 
