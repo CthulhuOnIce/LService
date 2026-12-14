@@ -1,0 +1,12 @@
+[workspace]
+members = ["agent"]
+resolver = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 2
