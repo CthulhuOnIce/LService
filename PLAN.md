@@ -97,6 +97,9 @@ remote desktop is the hardest part of the project. We get Tailscale identity any
 
 ## 3. UX shell ("less awkward")
 
+- **Remote Desktop is the main app.** It's the first and largest tile on the home screen. A
+  setting (on by default) opens the PWA straight into the desktop, and you can go home from its
+  toolbar.
 - **Home screen**: a grid of app icons with pinned action apps and a "Recent" row (recent
   files, terminals, actions). It also shows a one-line machine status (CPU, RAM, uptime, who's
   connected).
@@ -138,6 +141,10 @@ remote desktop is the hardest part of the project. We get Tailscale identity any
   exit).
 
 ### 4.2 Remote Desktop
+
+This is the main feature. **Everything in this section is in scope for 1.0, and none of it
+is deferred.** It is built first, right after the skeleton (§10).
+
 **Pipeline**: DXGI Desktop Duplication per output → dirty-rect aware → Media Foundation H.264
 encoder (NVENC, QuickSync, or AMF via the hardware MFT, low-latency mode, on-demand IDR).
 OpenH264 is the software fallback for VMs or machines without a GPU. Frames go over WS as
@@ -146,8 +153,24 @@ WebCodecs.
 
 **Flow control**: the client acks each frame. The helper keeps no more than N frames in flight.
 When the client falls behind, the helper skips frames and lowers the bitrate, then recovers
-when acks catch up. Presets: *Auto / Crisp text (high QP floor, 4:4:4 later) / Smooth / Low
-bandwidth*.
+when acks catch up. Presets: *Auto / Crisp text / Smooth / Low bandwidth*.
+- **Crisp text** uses a low QP. When the screen goes still, it sends a near-lossless
+  **refinement frame**, so text is sharp once you stop scrolling.
+- It uses 4:4:4 chroma where the PC's encoder and your browser's decoder both support it.
+
+**Codecs**:
+- H.264 is the baseline. **H.265 and AV1** are used automatically when the GPU encoder and the
+  browser decoder both support them (probed with `VideoDecoder.isConfigSupported`). They give
+  better quality at the same bitrate on cellular.
+- You can force a codec in Settings.
+
+**Transport**:
+- A WebSocket is the default. It is simple and works well on Wi-Fi and Tailscale direct paths.
+- **WebRTC** (`webrtc-rs`, Tailscale IPs as ICE candidates) is an alternative transport for
+  lossy links such as mobile data. Lost packets then cause a brief glitch instead of a
+  stall.
+- "Auto" picks WebRTC when it measures loss or jitter. Both transports carry the same
+  message types.
 
 **Cursor** is sent separately (shape bitmap and position) and drawn locally on the client.
 The pointer feels instant even when video lags.
@@ -156,16 +179,60 @@ The pointer feels instant even when video lags.
 mode temporarily sets the remote resolution of the viewed monitor to fit the device and
 reverts on disconnect.
 
+**Windows sessions, including RDP**:
+- The service lists every Windows session: the physical console, **active RDP sessions**, and
+  disconnected ones. The Desktop toolbar has a **session picker** showing user, state, and
+  whether the session is on the console or RDP.
+- The service starts a desktop helper **in whichever session you pick**. The console
+  session is the default.
+- Inside RDP sessions, Desktop Duplication may be unavailable on some Windows builds. The
+  helper probes it and falls back to GDI capture.
+- A disconnected session has no screen to capture. The picker offers **"Bring to console"**
+  (`WTSConnectSession`, like `tscon`), which reattaches the session to the physical display,
+  then connects.
+- **Headless PCs** (no monitor plugged in): LService detects that there is no active display. It
+  can optionally install the open-source Indirect Display virtual display driver, so there is
+  always a screen to capture at the resolution you want. A dummy HDMI plug works too.
+
+**Reboots and reconnects**:
+- When you trigger a restart from the toolbar or the Tasks app, the client shows "Restarting…"
+  and keeps trying to connect. You land straight back on the login screen when the service is
+  back up.
+- Network drops reconnect automatically and resume at the same monitor, zoom level, and input
+  mode.
+
 **Secure desktop**: the helper follows `OpenInputDesktop` changes, so the lock screen, UAC, and
 Ctrl+Alt+Del work. Ctrl+Alt+Del uses `SendSAS`, and the installer sets the
 `SoftwareSASGeneration` policy that this needs.
 
-**Clipboard**: text is synced both ways (images later). **File drop**: files dropped onto the
-canvas are uploaded to the remote Desktop folder.
+**Clipboard**: syncs both ways.
+- **Text and images** (PNG) sync automatically. This can be turned off, or set to sync on
+  request only.
+- **Files**: copying files on the PC (Ctrl+C in Explorer) shows a "3 files on remote
+  clipboard" chip in the client with a download button.
+- Pasting files from your device uploads them and puts them on the PC's clipboard (as
+  `CF_HDROP`), so Ctrl+V in Explorer pastes them.
 
-**Privacy**: a small "Remote session active" overlay on the PC (can be turned off), and a
-"block local input / blank screen" option (later, because it needs a driver or Magnification
-API).
+**File transfer**:
+- Files dropped onto the canvas upload to the folder of the Explorer window under the cursor.
+  If there is no Explorer window there, they go to the Desktop.
+- In Chromium browsers, files can be dragged **out** of a remote Explorer window to your local
+  machine (`DownloadURL`). In other browsers they are downloaded through the clipboard chip.
+
+**Audio**:
+- PC sound is captured by WASAPI loopback and encoded to Opus. The browser decodes it with
+  WebCodecs `AudioDecoder`, or a WASM Opus decoder where that's missing.
+- It is synced to video timestamps.
+- There's a mute toggle, and a toggle to mute the PC's speakers while you're connected.
+
+**Privacy**:
+- A small "Remote session active" indicator on the PC (can be turned off).
+- **Blank the physical screen**: a topmost black window covers each monitor, showing "Remote
+  session in progress". It uses `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` (Windows 10
+  2004+), so it is invisible to LService's own capture. No driver is needed.
+- **Block local input**: low-level keyboard and mouse hooks drop physical input
+  (non-`LLKHF_INJECTED`) while LService's injected input passes through.
+- Ctrl+Alt+Del at the PC always cancels both, as a safety exit.
 
 **Input: desktop browsers**
 - Mouse is mapped to absolute `SendInput`. High-resolution wheel deltas give smooth trackpad
@@ -228,8 +295,9 @@ Workstations with several monitors are a first-class case.
     and negative-origin layouts (a monitor left of or above the primary) work.
   - Your last-viewed monitor is remembered per device.
 
-**Later**: audio (WASAPI loopback → Opus → WebCodecs AudioDecoder), H.265 or AV1, and WebRTC
-transport (pion is not an option in Rust, so `webrtc-rs`) for lossy networks.
+**Explicitly excluded**: forwarding your phone's **microphone** to the PC. It needs a signed
+virtual audio driver, which is a separate kernel component. Tell me if you want it, and it
+becomes its own workstream.
 
 ### 4.3 Files
 - **Sidebar**: drives, known folders (Desktop, Documents, Downloads…), **pinned
@@ -405,9 +473,13 @@ GET  /api/term                         # list live sessions
 WS   /api/term/:id                     # attach (replays scrollback)
 
 GET  /api/desktop/displays             # layout map
-WS   /api/desktop?display=0|all&preset=auto
-     ↑ client: input (mouse/key/unicode/wheel), ack, clipboard, quality, sas, switch_display
-     ↓ server: config, video NAL units, cursor shape/pos, clipboard, displays_changed
+GET  /api/desktop/sessions             # console + RDP + disconnected
+POST /api/desktop/sessions/:id/to-console
+WS   /api/desktop?session=N&display=0|all&preset=auto&transport=ws|webrtc
+     ↑ client: input (mouse/key/unicode/wheel), ack, clipboard, quality, sas, switch_display,
+               privacy (blank/block), audio on/off
+     ↓ server: config, video NAL units, Opus audio, cursor shape/pos, clipboard (text/image/
+               file list), displays_changed, session_changed
 WS   /api/desktop/thumbs                # low-rate per-monitor thumbnails
 
 GET  /api/fs/list?path=  · /stat · /resolve-shortcut · /thumb · /download
@@ -466,7 +538,8 @@ LService/
   Recycle Bin, service install/uninstall, and encoder fallback to OpenH264.
 - **E2E**: Playwright against `lservice run`, with emulated phone devices for trackpad and Key
   Bar flows.
-- **Manual matrix** for desktop: Win10 and Win11; NVIDIA, Intel, and no-GPU VM; lock screen and
+- **Manual matrix** for desktop: Win10 and Win11; NVIDIA, Intel, AMD, and no-GPU VM; console and
+  RDP sessions; headless with the virtual display; lock screen and
   UAC; multi-monitor and mixed DPI. Clients: Chrome Android with Gboard and Samsung Keyboard,
   iOS Safari, desktop Chrome, Firefox, and Safari.
 
@@ -476,20 +549,20 @@ LService/
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M0** | **Skeleton**: workspace, axum server, embedded Svelte, home screen, owner auth (Tailscale identity + passkey/password), claim flow, per-PC PWA manifest, SQLite, CI, `lservice install` as a service | You open the tailnet URL on a phone, install it as an app named after the PC, and see the app grid |
-| **M1** | **Terminal**: ConPTY, profiles, run-as, persistent sessions with replay, tabs, Key Bar | PowerShell is usable from a phone, and a session survives closing the tab |
-| **M2** | **Files + Editor**: listing, shortcuts/favorites, ops jobs, upload/download, previews, CodeMirror with encoding/EOL and conflict handling | You can edit a CRLF UTF-16 file without corrupting it, and `.lnk` files navigate |
-| **M3** | **Tasks**: processes, perf charts, services, startup | Kill a process tree and restart a service from a phone |
-| **M4** | **Desktop v1**: helper spawn, DDA + MF H.264, WebCodecs, desktop mouse/keyboard, cursor channel, flow control, **display enumeration and basic screen switching** | 1080p60 at < 80 ms glass-to-glass on LAN via Tailscale, and you can switch between two monitors |
-| **M5** | **Desktop v2**: trackpad and direct modes, IME keyboard, `visualViewport`, full multi-monitor (layout map with thumbnails, swipe and hotkeys, cursor-follows/edge-switch, All view, pop-out windows, hotplug), clipboard, secure desktop/UAC, SAS, presets, privacy overlay, OpenH264 fallback | You can unlock the PC, approve UAC, and type an email with swipe keyboard, all from a phone |
-| **M6** | **Action apps**: YAML schema, App Builder UI, runner, all step types, output streaming, history, Quick actions, PWA shortcuts, then schedules and webhooks | You build a "Game mode" macro in the UI in under 2 minutes |
-| **M7** | **Ship**: MSI, code signing, self-update, audit viewer, docs, threat model review | Clean install on a fresh Win11 box in less than 5 minutes |
-| Later | Audio, file drag-out, WebRTC transport, LSP, web-bundle apps, session picker for RDP sessions | — |
+| **M0** | **Skeleton + desktop spike**: workspace, axum server, embedded Svelte, home screen, owner auth (Tailscale identity + passkey/password), claim flow, per-PC PWA manifest, SQLite, CI, `lservice install` as a service. **Spike**: SYSTEM helper captures the lock screen and a UAC prompt | You open the tailnet URL on a phone, install it as an app named after the PC, and see the app grid. The spike proves secure-desktop capture |
+| **M1** | **Desktop core**: helper spawn, DDA + MF H.264 + OpenH264 fallback, WebCodecs, desktop mouse/keyboard, cursor channel, flow control, presets, display enumeration and screen switching, secure desktop/UAC, SAS, auto-reconnect including across reboots | 1080p60 at < 80 ms glass-to-glass on LAN via Tailscale. Switch monitors, unlock the PC, and approve UAC from a laptop browser |
+| **M2** | **Desktop on mobile + multi-monitor**: trackpad and direct modes, IME keyboard, Key Bar, `visualViewport`, wake lock, layout map with thumbnails, swipe/hotkeys, cursor-follows and edge-switch, All view, pop-out windows, hotplug, "match my screen" | Type an email with swipe keyboard and drag a window between monitors, all from a phone |
+| **M3** | **Desktop complete**: session picker (console, RDP, disconnected, bring-to-console), GDI capture for RDP sessions, headless virtual display, audio, clipboard text/image/files, file drop and drag-out, blank screen and block input, privacy indicator, refinement frames and 4:4:4, H.265/AV1, WebRTC transport | Connect into an RDP session, hear audio, copy a file out, and use it over mobile data with no stalls |
+| **M4** | **Terminal**: ConPTY, profiles, run-as, persistent sessions with replay, tabs, Key Bar | PowerShell is usable from a phone, and a session survives closing the tab |
+| **M5** | **Files + Editor**: listing, shortcuts/favorites, ops jobs, upload/download, previews, CodeMirror with encoding/EOL and conflict handling | You can edit a CRLF UTF-16 file without corrupting it, and `.lnk` files navigate |
+| **M6** | **Tasks**: processes, perf charts, services, startup | Kill a process tree and restart a service from a phone |
+| **M7** | **Action apps**: YAML schema, App Builder UI, runner, all step types, output streaming, history, Quick actions, PWA shortcuts, schedules and webhooks | You build a "Game mode" macro in the UI in under 2 minutes |
+| **M8** | **Ship 1.0**: MSI, code signing, self-update, audit viewer, docs, threat model review | Clean install on a fresh Win11 box in less than 5 minutes |
+| After 1.0 | Editor LSP, web-bundle custom apps. *No desktop items are deferred.* | — |
 
-M1–M3 can proceed in parallel with M4 once M0 is done. Desktop is the long pole and should
-start early.
-
----
+The desktop milestones (M1–M3) go first because it is the main app. M4–M6 are mostly
+independent of it and can run alongside it if there's capacity. They reuse the Key Bar built
+in M2.
 
 ## 11. Key risks and mitigations
 
@@ -501,7 +574,9 @@ start early.
 | Antivirus flags it as a RAT | Code signing, a public repo, reproducible builds, an obvious installer and tray/overlay indicator, and submission to Microsoft for analysis. |
 | Running as SYSTEM increases the blast radius | Least privilege by default (user token for shells, files, and actions), step-up for SYSTEM, audit log, loopback-only bind. |
 | WebCodecs gaps on older iOS | Feature detection, with a JPEG fallback path. |
-| Mixed-DPI and odd monitor layouts break input mapping | Use virtual-desktop coordinates throughout. Mark the helper per-monitor DPI aware (v2). Test with a negative-origin and portrait monitor. |
+| Desktop Duplication unavailable inside RDP sessions on some builds | Runtime probe with GDI fallback. Test on Win10 22H2 and Win11 24H2, with RDP sessions. |
+| Capture stops when a session is disconnected or has no monitor | "Bring to console" flow, plus the optional virtual display driver. |
+| Mixed-DPI and odd monitor layouts break input mapping | Use virtual-desktop coordinates throughout. Mark the helper per-monitor DPI aware (v2 awareness mode). Test with a negative-origin and portrait monitor. |
 
 ---
 
@@ -510,6 +585,8 @@ start early.
 - **Licence**: AGPL-3.0 (see `LICENSE`).
 - **Users**: single owner, with no accounts or roles.
 - **Multiple PCs**: one address per PC, with one PWA installed per address and no hub.
-- **Sessions**: only the console session in v1. RDP and fast-user-switch sessions come later.
+- **Remote desktop is primary**: every desktop feature is in 1.0 and built first. That includes
+  RDP and disconnected sessions, audio, full clipboard, privacy, WebRTC, and newer codecs. The
+  only exclusion is phone-microphone forwarding, because it needs a driver.
 - **Non-Tailscale use**: supported via direct bind with your own certificate. It's documented
   but isn't the primary path.
