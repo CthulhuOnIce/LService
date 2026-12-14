@@ -708,6 +708,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/perf", get(perf))
         .route("/api/perf/stream", get(perf_stream))
         .route("/api/services", get(services))
+        .route("/api/services/deps", get(service_deps_api))
         .route("/api/services/{name}/{action}", post(svc_action))
         .route("/api/startup", get(startup))
         .route("/api/startup/{id}", post(startup_set))
@@ -820,6 +821,60 @@ async fn services() -> ApiResult<Json<Value>> {
     Ok(Json(json!(v)))
 }
 
+#[derive(Deserialize)]
+struct DepsQ {
+    name: String,
+}
+
+async fn service_deps_api(Query(q): Query<DepsQ>) -> ApiResult<Json<Value>> {
+    let (on, by) = tokio::task::spawn_blocking(move || service_deps(&q.name)).await.map_err(|e| bad(e.to_string()))?.map_err(|e| bad(e.to_string()))?;
+    Ok(Json(json!({ "depends_on": on, "required_by": by })))
+}
+
+/// What a service needs, and what needs it.
+pub fn service_deps(name: &str) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+    #[cfg(windows)]
+    {
+        return crate::platform::windows::service_deps(name);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let out = std::process::Command::new("systemctl")
+            .args(["show", name, "--no-pager", "-p", "Requires", "-p", "Wants", "-p", "BindsTo", "-p", "RequiredBy", "-p", "WantedBy", "-p", "BoundBy"])
+            .output()?;
+        if !out.status.success() {
+            anyhow::bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        return Ok(parse_systemd_deps(&String::from_utf8_lossy(&out.stdout)));
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = name;
+        Ok((vec![], vec![]))
+    }
+}
+
+/// Parses `systemctl show -p Requires -p Wants … -p WantedBy` output.
+fn parse_systemd_deps(s: &str) -> (Vec<String>, Vec<String>) {
+    let (mut on, mut by) = (Vec::new(), Vec::new());
+    for l in s.lines() {
+        let Some((k, v)) = l.split_once('=') else { continue };
+        let dst = match k {
+            "Requires" | "Wants" | "BindsTo" => &mut on,
+            "RequiredBy" | "WantedBy" | "BoundBy" => &mut by,
+            _ => continue,
+        };
+        for u in v.split_whitespace() {
+            if !dst.iter().any(|x: &String| x == u) {
+                dst.push(u.to_string());
+            }
+        }
+    }
+    on.sort();
+    by.sort();
+    (on, by)
+}
+
 async fn svc_action(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, Path((name, action)): Path<(String, String)>) -> ApiResult<Json<Value>> {
     if matches!(action.as_str(), "disabled" | "auto" | "manual") && !ctx.stepped_up() {
         return Err(stepup());
@@ -865,4 +920,16 @@ async fn sess_action(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, P
     tokio::task::spawn_blocking(move || session_action(&i, &a, &msg)).await.map_err(|e| bad(e.to_string()))?.map_err(|e| not_found(e.to_string()))?;
     st.db.audit(&ctx.ip, "session", &format!("{action} {id}"));
     Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn systemd_deps() {
+        let (on, by) = parse_systemd_deps("Requires=sysinit.target system.slice\nWants=network-online.target sysinit.target\nBindsTo=\nRequiredBy=\nWantedBy=multi-user.target\nBoundBy=\n");
+        assert_eq!(on, ["network-online.target", "sysinit.target", "system.slice"]);
+        assert_eq!(by, ["multi-user.target"]);
+    }
 }

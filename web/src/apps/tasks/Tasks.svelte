@@ -3,7 +3,7 @@
   import AppBar from '../../components/AppBar.svelte';
   import Modal from '../../components/Modal.svelte';
   import Chart from './Chart.svelte';
-  import { get, post, req, wsUrl, fmtBytes, fmtDuration, fmtTime } from '../../lib/api';
+  import { get, post, req, qs, wsUrl, fmtBytes, fmtDuration, fmtTime } from '../../lib/api';
   import { route, replaceRoute, toast, toastError, narrow, isTouch } from '../../lib/state.svelte';
   import { openMenu } from '../../lib/menu.svelte';
   import { confirmDialog, promptDialog } from '../../lib/dialog.svelte';
@@ -283,11 +283,26 @@
       toastError(e, `Could not ${action} ${s.name}`);
     }
   }
+  let svcInfo = $state<null | { s: Svc; on: string[] | null; by: string[] | null; error: string }>(null);
+  async function showSvc(s: Svc) {
+    svcInfo = { s, on: null, by: null, error: '' };
+    try {
+      const d = await get<{ depends_on: string[]; required_by: string[] }>(`/api/services/deps${qs({ name: s.name })}`);
+      if (svcInfo?.s === s) svcInfo = { s, on: d.depends_on, by: d.required_by, error: '' };
+    } catch (e) {
+      if (svcInfo?.s === s) svcInfo = { s, on: [], by: [], error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  function svcByName(n: string) {
+    return services?.find((x) => x.name === n || x.name === n + '.service');
+  }
+
   function svcMenu(e: MouseEvent, s: Svc) {
     e.preventDefault();
     openMenu(e, [
       { label: s.display || s.name, disabled: true },
       { sep: true },
+      { label: 'Details and dependencies', icon: Info, run: () => showSvc(s) },
       { label: 'Start', icon: Play, disabled: s.state === 'running', run: () => svcAct(s, 'start') },
       { label: 'Stop', icon: Square, disabled: s.state !== 'running', danger: true, run: () => svcAct(s, 'stop') },
       { label: 'Restart', icon: RotateCw, run: () => svcAct(s, 'restart') },
@@ -536,7 +551,7 @@
             {#each svcShown as s (s.name)}
               <tr oncontextmenu={(e) => svcMenu(e, s)}>
                 <td class="name" title={s.description}><div class="nm">
-                  <span class="ellipsis"><b>{s.display || s.name}</b></span>
+                  <button class="linkish ellipsis" onclick={() => showSvc(s)}><b>{s.display || s.name}</b></button>
                   <span class="sub dim ellipsis">{s.display && s.display !== s.name ? s.name : ''}{narrow.v ? ` · ${s.state} · ${s.start}` : ''}</span>
                 </div></td>
                 {#if !narrow.v}
@@ -625,6 +640,47 @@
   </Modal>
 {/if}
 
+{#if svcInfo}
+  {@const s = svcInfo.s}
+  <Modal title={s.display || s.name} width={560} onclose={() => (svcInfo = null)}>
+    <dl class="kv">
+      <dt>Name</dt><dd class="mono">{s.name}</dd>
+      <dt>Status</dt><dd>{s.state}{s.pid ? ` · PID ${s.pid}` : ''}</dd>
+      <dt>Startup</dt><dd>{s.start}</dd>
+      {#if s.description}<dt>Description</dt><dd>{s.description}</dd>{/if}
+    </dl>
+    {#if svcInfo.error}
+      <p class="small dim">Dependencies unavailable: {svcInfo.error}</p>
+    {:else}
+      {#each [['Depends on', svcInfo.on], ['Needed by', svcInfo.by]] as [label, list]}
+        <h4 class="deps-h">{label}</h4>
+        {#if list === null}
+          <p class="small dim">Loading…</p>
+        {:else if !(list as string[]).length}
+          <p class="small dim">Nothing</p>
+        {:else}
+          <div class="deps">
+            {#each list as string[] as d}
+              {@const other = svcByName(d)}
+              {#if other}
+                <button class="chip" onclick={() => showSvc(other)} title={other.description}>{other.display || d}<span class="dim"> · {other.state}</span></button>
+              {:else}
+                <span class="chip dim">{d}</span>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+      {/each}
+    {/if}
+    {#snippet footer()}
+      <button class="btn" disabled={s.state === 'running'} onclick={() => svcAct(s, 'start')}>Start</button>
+      <button class="btn" onclick={() => svcAct(s, 'restart')}>Restart</button>
+      <button class="btn danger" disabled={s.state !== 'running'} onclick={() => svcAct(s, 'stop')}>Stop</button>
+      <button class="btn" onclick={() => (svcInfo = null)}>Close</button>
+    {/snippet}
+  </Modal>
+{/if}
+
 {#if affinity}
   <Modal title="CPU affinity · {affinity.p.name}" width={440} onclose={() => (affinity = null)}>
     <p class="dim small">Which processors may run this process?</p>
@@ -641,6 +697,39 @@
 {/if}
 
 <style>
+  .linkish {
+    all: unset;
+    cursor: pointer;
+    display: block;
+    max-width: 100%;
+  }
+  .linkish:hover b,
+  .linkish:focus-visible b {
+    text-decoration: underline;
+  }
+  .deps-h {
+    margin: 14px 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .deps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .deps .chip {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-2);
+    color: inherit;
+    cursor: pointer;
+  }
+  .deps span.chip {
+    cursor: default;
+  }
   .tasks {
     display: flex;
     flex-direction: column;

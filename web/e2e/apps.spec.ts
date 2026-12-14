@@ -162,6 +162,19 @@ test('remote desktop moves its media to WebRTC when set to', async ({ page }) =>
   expect(errors).toEqual([]);
 });
 
+test('services show their dependencies', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/tasks/services');
+  const first = page.locator('table.svcs button.linkish').first();
+  const any = await first.waitFor({ timeout: 8000 }).then(() => true, () => false);
+  test.skip(!any, 'no service manager on this machine');
+  await first.click();
+  // a container without a running systemd lists unit files but can't answer for dependencies
+  await expect(page.getByText(/^Depends on$|Dependencies unavailable/)).toBeVisible();
+  await expect(page.getByText('Loading…')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('settings saves the PC name', async ({ page }) => {
   await page.goto('/#/settings/general');
   const before = await api(page, 'GET', '/api/settings');

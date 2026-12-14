@@ -1244,6 +1244,46 @@ mod svc {
         Ok(out)
     }
 
+    /// (services and groups this one needs, services that need this one)
+    pub fn deps(name: &str) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+        let m = manager(SC_MANAGER_CONNECT)?;
+        let s = open(&m, name, SERVICE_QUERY_CONFIG | SERVICE_ENUMERATE_DEPENDENTS)?;
+        let mut on = vec![];
+        let mut by = vec![];
+        unsafe {
+            let mut need = 0u32;
+            let _ = QueryServiceConfigW(s.0, None, 0, &mut need);
+            let mut buf = vec![0u64; (need as usize).div_ceil(8).max(1)];
+            QueryServiceConfigW(s.0, Some(buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW), need, &mut need)?;
+            let c = &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW);
+            // a list of NUL-terminated names ending with an empty one; groups start with '+'
+            let mut p = c.lpDependencies.0 as *const u16;
+            if !p.is_null() {
+                loop {
+                    let mut n = 0;
+                    while *p.add(n) != 0 {
+                        n += 1;
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                    let d = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+                    on.push(d.strip_prefix('+').map(|g| format!("{g} (group)")).unwrap_or(d));
+                    p = p.add(n + 1);
+                }
+            }
+            let (mut need, mut count) = (0u32, 0u32);
+            let _ = EnumDependentServicesW(s.0, SERVICE_STATE_ALL, None, 0, &mut need, &mut count);
+            if need > 0 {
+                let mut buf = vec![0u64; (need as usize).div_ceil(8)];
+                EnumDependentServicesW(s.0, SERVICE_STATE_ALL, Some(buf.as_mut_ptr() as *mut ENUM_SERVICE_STATUSW), need, &mut need, &mut count)?;
+                let rows = std::slice::from_raw_parts(buf.as_ptr() as *const ENUM_SERVICE_STATUSW, count as usize);
+                by = rows.iter().map(|r| from_pwstr(r.lpServiceName)).collect();
+            }
+        }
+        Ok((on, by))
+    }
+
     fn wait_state(s: &Sc, want: SERVICE_STATUS_CURRENT_STATE, secs: u64) -> anyhow::Result<()> {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
         loop {
@@ -1297,6 +1337,10 @@ mod svc {
 
 pub fn list_services() -> anyhow::Result<Vec<crate::sysmon::ServiceInfo>> {
     svc::list()
+}
+
+pub fn service_deps(name: &str) -> anyhow::Result<(Vec<String>, Vec<String>)> {
+    svc::deps(name)
 }
 
 pub fn service_action(name: &str, action: &str) -> anyhow::Result<()> {
