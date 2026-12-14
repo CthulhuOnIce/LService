@@ -1,4 +1,6 @@
 <script lang="ts">
+  import KeyBar from '../components/KeyBar.svelte';
+  import { keySeq, withMods, type Mods } from './termkeys';
   import { onMount, onDestroy, tick } from 'svelte';
   import { Terminal } from '@xterm/xterm';
   import { FitAddon } from '@xterm/addon-fit';
@@ -55,8 +57,28 @@
   let searchOpen = $state(false);
   let searchText = $state('');
   let fontSize = $state(Number(localStorage.getItem('ls.term.font')) || (isTouch() ? 13 : 14));
-  let ctrlSticky = $state(false);
-  let altSticky = $state(false);
+  // sticky modifiers of the extra-keys bar: tap = next key, double-tap = locked
+  let sticky = $state<string[]>([]);
+  let locked = $state<string[]>([]);
+  const lastTap: Record<string, number> = {};
+  function toggleSticky(code: string) {
+    const now = Date.now();
+    if (locked.includes(code)) {
+      locked = locked.filter((c) => c !== code);
+      sticky = sticky.filter((c) => c !== code);
+    } else if (sticky.includes(code)) {
+      if (now - (lastTap[code] ?? 0) < 400) locked = [...locked, code];
+      else sticky = sticky.filter((c) => c !== code);
+    } else sticky = [...sticky, code];
+    lastTap[code] = now;
+    active?.term.focus();
+  }
+  /** The modifiers for the next key; the ones not locked are used up. */
+  function takeMods(): Mods {
+    const m = { ctrl: sticky.includes('ctrl'), alt: sticky.includes('alt'), shift: sticky.includes('shift') };
+    sticky = sticky.filter((c) => locked.includes(c));
+    return m;
+  }
   let showKeys = $state(isTouch());
   const active = $derived(tabs.find((t) => t.info.id === activeId));
   /** Two terminals side by side (row) or stacked (column); shown while either is active. */
@@ -125,15 +147,7 @@
       }
     });
     term.onData((d) => {
-      if (ctrlSticky && d.length === 1) {
-        const c = d.toUpperCase().charCodeAt(0);
-        if (c >= 64 && c <= 95) d = String.fromCharCode(c - 64);
-        ctrlSticky = false;
-      }
-      if (altSticky) {
-        d = '\x1b' + d;
-        altSticky = false;
-      }
+      if (sticky.length) d = withMods(d, takeMods());
       sendInput(tab, d);
     });
     term.onResize(({ cols, rows }) => tab.ws?.readyState === 1 && tab.ws.send(JSON.stringify({ t: 'resize', cols, rows })));
@@ -403,30 +417,43 @@
     else active.search.findPrevious(searchText, opts);
   }
 
-  function key(seq: string) {
+  function key(code: string) {
     if (!active) return;
-    sendInput(active, seq);
+    sendInput(active, keySeq(code, takeMods()));
     active.term.focus();
   }
-  const keys: [string, any, string][] = [
-    ['Esc', null, '\x1b'],
-    ['Tab', null, '\t'],
-    ['', ArrowUp, '\x1b[A'],
-    ['', ArrowDown, '\x1b[B'],
-    ['', ArrowLeft, '\x1b[D'],
-    ['', ArrowRight, '\x1b[C'],
-    ['|', null, '|'],
-    ['~', null, '~'],
-    ['/', null, '/'],
-    ['-', null, '-'],
-    ['Home', null, '\x1b[H'],
-    ['End', null, '\x1b[F'],
-    ['PgUp', null, '\x1b[5~'],
-    ['PgDn', null, '\x1b[6~'],
-    ['^C', null, '\x03'],
-    ['^D', null, '\x04'],
-    ['^Z', null, '\x1a'],
-    ['^L', null, '\x0c'],
+  function text(t: string) {
+    if (!active) return;
+    sendInput(active, t);
+    active.term.focus();
+  }
+  const barMods: [string, string][] = [
+    ['ctrl', 'Ctrl'],
+    ['alt', 'Alt'],
+    ['shift', 'Shift'],
+  ];
+  const barKeys: [string, any][] = [
+    ['Escape', 'Esc'],
+    ['Tab', 'Tab'],
+    ['ArrowLeft', ArrowLeft],
+    ['ArrowUp', ArrowUp],
+    ['ArrowDown', ArrowDown],
+    ['ArrowRight', ArrowRight],
+    ['Home', 'Home'],
+    ['End', 'End'],
+    ['PageUp', 'PgUp'],
+    ['PageDown', 'PgDn'],
+    ['Delete', 'Del'],
+  ];
+  const barChars: [string, string][] = [
+    ['|', '|'],
+    ['~', '~'],
+    ['/', '/'],
+    ['-', '-'],
+    ['^C', '\x03'],
+    ['^D', '\x04'],
+    ['^Z', '\x1a'],
+    ['^L', '\x0c'],
   ];
 
   let ro: ResizeObserver;
@@ -503,11 +530,7 @@
   </div>
   {#if showKeys}
     <div class="keys">
-      <button class="k" class:on={ctrlSticky} onpointerdown={(e) => e.preventDefault()} onclick={() => { ctrlSticky = !ctrlSticky; active?.term.focus(); }}>Ctrl</button>
-      <button class="k" class:on={altSticky} onpointerdown={(e) => e.preventDefault()} onclick={() => { altSticky = !altSticky; active?.term.focus(); }}>Alt</button>
-      {#each keys as [label, Icon, seq]}
-        <button class="k" onpointerdown={(e) => e.preventDefault()} onclick={() => key(seq)} aria-label={label || seq}>{#if Icon}<Icon size={16} />{:else}{label}{/if}</button>
-      {/each}
+      <KeyBar {sticky} {locked} ontoggle={toggleSticky} onkey={key} onchar={text} mods={barMods} keys={barKeys} chars={barChars} />
     </div>
   {/if}
 </div>
@@ -634,32 +657,6 @@
   }
   .keys {
     flex: none;
-    display: flex;
-    gap: 5px;
-    padding: 6px 8px calc(6px + var(--safe-bottom));
-    overflow-x: auto;
-    background: var(--bg-2);
-    border-top: 1px solid var(--line);
-    scrollbar-width: none;
-  }
-  .k {
-    flex: none;
-    min-width: 40px;
-    height: 36px;
-    padding: 0 9px;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--line-2);
-    border-bottom-width: 2px;
-    border-radius: 8px;
-    background: var(--bg-3);
-    font: 500 13px var(--mono);
-    cursor: pointer;
-  }
-  .k.on {
-    background: var(--accent);
-    color: var(--accent-fg);
-    border-color: var(--accent);
   }
   .btn.on {
     color: var(--accent);

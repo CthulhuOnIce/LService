@@ -10,12 +10,12 @@
   import { builtinApps } from '../lib/apps';
   import type { MenuItem } from '../components/Menu.svelte';
   import { comp, createState, findLanguage, themeExt, fontExt, indentExt, languageNames, languageByName, EditorView, EditorState, type Prefs } from './editor/cm';
-  import { undo, redo, selectAll } from '@codemirror/commands';
+  import { undo, redo, selectAll, cursorCharLeft, cursorCharRight, cursorLineUp, cursorLineDown, cursorLineBoundaryBackward, cursorLineBoundaryForward, selectCharLeft, selectCharRight, selectLineUp, selectLineDown, selectLineBoundaryBackward, selectLineBoundaryForward } from '@codemirror/commands';
   import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
   import { Text } from '@codemirror/state';
   import { getDraft, putDraft, deleteDraft, debounced } from './editor/drafts';
   import { remember, splitPath } from '../lib/recent.svelte';
-  import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock } from '@lucide/svelte';
+  import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from '@lucide/svelte';
 
   const P = pane();
   const { route, go, replaceRoute } = P;
@@ -363,6 +363,17 @@
     }
   };
   const toggleSearch = () => view && (searchPanelOpen(view.state) ? closeSearchPanel(view) : openSearchPanel(view));
+  // touch key row: arrows move the cursor, or extend the selection while "Select" is on
+  let selMode = $state(false);
+  const moves = {
+    left: [cursorCharLeft, selectCharLeft],
+    right: [cursorCharRight, selectCharRight],
+    up: [cursorLineUp, selectLineUp],
+    down: [cursorLineDown, selectLineDown],
+    home: [cursorLineBoundaryBackward, selectLineBoundaryBackward],
+    end: [cursorLineBoundaryForward, selectLineBoundaryForward],
+  } as const;
+  const move = (k: keyof typeof moves) => run(moves[k][selMode ? 1 : 0]);
   function insert(s: string) {
     if (!view) return;
     view.dispatch(view.state.replaceSelection(s));
@@ -576,10 +587,18 @@
 
   {#if active && !active.loading && !active.error}
     {#if isTouch()}
-      <div class="keys" role="toolbar" aria-label="Editing keys">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="keys" role="toolbar" aria-label="Editing keys" tabindex="-1" onpointerdown={(e) => e.preventDefault()}>
         <button onclick={() => insert('\t'.replace('\t', ' '.repeat(prefs.tabSize)))}>Tab</button>
         <button aria-label="Undo" onclick={run(undo)}><Undo2 size={16} /></button>
         <button aria-label="Redo" onclick={run(redo)}><Redo2 size={16} /></button>
+        <button class:on={selMode} aria-pressed={selMode} onclick={() => (selMode = !selMode)}>Select</button>
+        <button aria-label="Left" onclick={move('left')}><ArrowLeft size={16} /></button>
+        <button aria-label="Up" onclick={move('up')}><ArrowUp size={16} /></button>
+        <button aria-label="Down" onclick={move('down')}><ArrowDown size={16} /></button>
+        <button aria-label="Right" onclick={move('right')}><ArrowRight size={16} /></button>
+        <button onclick={move('home')}>Home</button>
+        <button onclick={move('end')}>End</button>
         {#each ['{', '}', '(', ')', '[', ']', '<', '>', ';', ':', '"', "'", '=', '/', '\\', '|', '&', '$', '#', '-', '_', '*'] as k}
           <button onclick={() => insert(k)}>{k}</button>
         {/each}
@@ -737,6 +756,12 @@
     font-size: 15px;
     display: grid;
     place-items: center;
+    padding: 0 8px;
+  }
+  .keys button.on {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
   }
   .status {
     flex: none;

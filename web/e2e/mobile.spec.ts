@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { watchErrors } from './env';
+import { watchErrors, env, api } from './env';
 
 test('home fits a phone screen', async ({ page }) => {
   const errors = watchErrors(page);
@@ -44,5 +44,42 @@ test('the dock on a phone switches between open apps', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Switch apps' }).getByText('Settings', { exact: true })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('terminal extra keys: a sticky Ctrl applies to the next key', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/terminal');
+  const term = page.locator('.xterm').first();
+  await expect(term).toBeVisible();
+  await term.click();
+  await page.keyboard.type('echo wrong');
+  // Ctrl then u: the shell clears the line
+  const bar = page.getByRole('toolbar', { name: 'Extra keys' });
+  await bar.getByRole('button', { name: 'Ctrl' }).click();
+  await page.keyboard.type('u');
+  await page.keyboard.type('echo right-$((20+22))\n');
+  await expect(page.locator('.xterm-rows')).toContainText('right-42');
+  await expect(page.locator('.xterm-rows')).not.toContainText('wrongecho');
+  await expect(bar.getByRole('button', { name: 'Ctrl' })).not.toHaveClass(/on/);
+  expect(errors).toEqual([]);
+});
+
+test('editor key row moves the cursor and selects on a phone', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  await page.goto('/');
+  expect((await api(page, 'POST', '/api/fs/newfile', { path: work + '/phone.txt' })).status).toBeLessThan(300);
+  await page.goto('/#/editor?path=' + encodeURIComponent(work + '/phone.txt'));
+  const cm = page.locator('.cm-content');
+  await expect(cm).toBeVisible();
+  await cm.click();
+  await page.keyboard.type('abc');
+  const row = page.getByRole('toolbar', { name: 'Editing keys' });
+  await row.getByRole('button', { name: 'Select' }).click();
+  await row.getByRole('button', { name: 'Left' }).click();
+  await row.getByRole('button', { name: 'Left' }).click();
+  await page.keyboard.type('X');
+  await expect(cm).toHaveText('aX');
   expect(errors).toEqual([]);
 });

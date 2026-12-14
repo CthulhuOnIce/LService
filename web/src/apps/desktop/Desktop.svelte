@@ -12,7 +12,7 @@
   import { InputController, type InputMode } from './input';
   import { KeyboardController } from './keyboard';
   import MonitorMap from './MonitorMap.svelte';
-  import KeysBar from './KeysBar.svelte';
+  import KeyBar from '../../components/KeyBar.svelte';
   import * as P from './proto';
   import {
     House, Monitor, MousePointer2, Hand, Smartphone, Keyboard, Command, ClipboardCopy, Ellipsis, Maximize, Minimize, Volume2, VolumeX,
@@ -925,7 +925,7 @@
   </div>
 
   {#if prefs.keysbar}
-    <KeysBar {sticky} {locked} ontoggle={toggleSticky} onkey={tapKey} onkeyboard={toggleKeyboard} />
+    <KeyBar {sticky} {locked} ontoggle={toggleSticky} onkey={tapKey} onkeyboard={toggleKeyboard} />
   {/if}
 
   <textarea

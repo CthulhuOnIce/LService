@@ -1,30 +1,17 @@
 <script lang="ts">
-  // Extra keys for touch devices: sticky modifiers (tap = once, double-tap = lock),
-  // navigation keys, function keys.
+  // The extra-keys bar for touch screens, shared by Desktop and Terminal: sticky modifiers
+  // (tap = next key only, double-tap = lock), navigation keys, a few characters and combos,
+  // and function keys.
+  import type { Component } from 'svelte';
   import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Keyboard, ChevronUp, ChevronDown } from '@lucide/svelte';
 
-  let {
-    sticky,
-    locked,
-    ontoggle,
-    onkey,
-    onkeyboard,
-  }: {
-    sticky: string[];
-    locked: string[];
-    ontoggle: (code: string) => void;
-    onkey: (code: string) => void;
-    onkeyboard: () => void;
-  } = $props();
-
-  let fkeys = $state(false);
-  const mods: [string, string][] = [
+  const DESKTOP_MODS: [string, string][] = [
     ['ControlLeft', 'Ctrl'],
     ['AltLeft', 'Alt'],
     ['ShiftLeft', 'Shift'],
     ['MetaLeft', 'Win'],
   ];
-  const keys: [string, any][] = [
+  const DESKTOP_KEYS: [string, string | Component<any>][] = [
     ['Escape', 'Esc'],
     ['Tab', 'Tab'],
     ['ArrowLeft', ArrowLeft],
@@ -39,10 +26,38 @@
     ['Insert', 'Ins'],
     ['PrintScreen', 'PrtSc'],
   ];
+
+  let {
+    sticky,
+    locked,
+    ontoggle,
+    onkey,
+    onkeyboard,
+    onchar,
+    mods = DESKTOP_MODS,
+    keys = DESKTOP_KEYS,
+    chars = [],
+  }: {
+    sticky: string[];
+    locked: string[];
+    ontoggle: (code: string) => void;
+    onkey: (code: string) => void;
+    /** Shows a button that brings up the on-screen keyboard. */
+    onkeyboard?: () => void;
+    /** Characters and combos, sent as text: [label, text]. */
+    onchar?: (text: string) => void;
+    mods?: [string, string][];
+    keys?: [string, string | Component<any>][];
+    chars?: [string, string][];
+  } = $props();
+
+  let fkeys = $state(false);
 </script>
 
 <div class="kb" role="toolbar" aria-label="Extra keys">
-  <button class="k" title="Keyboard" aria-label="Show keyboard" onpointerdown={(e) => e.preventDefault()} onclick={onkeyboard}><Keyboard size={18} /></button>
+  {#if onkeyboard}
+    <button class="k" title="Keyboard" aria-label="Show keyboard" onpointerdown={(e) => e.preventDefault()} onclick={onkeyboard}><Keyboard size={18} /></button>
+  {/if}
   {#each mods as [code, label]}
     <button class="k mod" class:on={sticky.includes(code)} class:lock={locked.includes(code)} onpointerdown={(e) => e.preventDefault()} onclick={() => ontoggle(code)}>{label}</button>
   {/each}
@@ -52,6 +67,12 @@
       {#if typeof label === 'string'}{label}{:else}{@const L = label}<L size={17} />{/if}
     </button>
   {/each}
+  {#if chars.length}
+    <span class="sep"></span>
+    {#each chars as [label, text]}
+      <button class="k" onpointerdown={(e) => e.preventDefault()} onclick={() => onchar?.(text)}>{label}</button>
+    {/each}
+  {/if}
   <button class="k" onpointerdown={(e) => e.preventDefault()} onclick={() => (fkeys = !fkeys)} aria-label="Function keys">F{#if fkeys}<ChevronDown size={14} />{:else}<ChevronUp size={14} />{/if}</button>
   {#if fkeys}
     {#each Array.from({ length: 12 }, (_, i) => i + 1) as n}
