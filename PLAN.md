@@ -22,11 +22,15 @@ like one coherent app and not a set of separate session windows.
 - Sessions persist: terminals and running actions keep going when the tab closes, and you
   can reattach.
 - Ships as a single signed binary plus an MSI. Nothing is hosted in the cloud.
+- **Single owner.** One person (you) uses it. There are no user accounts, roles or sharing.
+- **One PC, one address.** Each PC runs its own LService at its own tailnet URL. To use several
+  PCs, install one PWA per address. Each PWA is labelled per machine (§3).
+- Licence: **AGPL-3.0**.
 
 **Non-goals (v1)**
 - Linux or macOS *hosts* (the code is kept portable where it costs nothing, see §9).
 - Relays or NAT traversal. Tailscale handles reachability.
-- Multi-tenant SaaS. A later "hub" mode (§11) only lists other LService PCs on the same tailnet.
+- Multi-tenant SaaS, multiple users, or a central "hub" that manages several PCs.
 
 ---
 
@@ -39,13 +43,13 @@ like one coherent app and not a set of separate session windows.
 ┌──────────────────────────────────────────────────────────────┐
 │ lservice.exe  (Windows service, LocalSystem, Session 0)       │
 │  ├─ HTTP/WS server (axum) + embedded web UI                   │
-│  ├─ Auth (Tailscale identity / password+TOTP / passkeys)      │
+│  ├─ Auth (owner's Tailscale identity / passkey / password)    │
 │  ├─ Shell manager (ConPTY, persistent sessions)               │
-│  ├─ FS service (impersonates the requesting user's mapping)   │
+│  ├─ FS service (impersonates the logged-in Windows user)      │
 │  ├─ Sysmon (processes, perf, services, startup)               │
 │  ├─ Action engine (custom apps, run history)                  │
 │  ├─ Session watcher (WTS notifications)                       │
-│  └─ SQLite (users, audit, run history) + config.toml          │
+│  └─ SQLite (audit, run history) + config.toml                 │
 │          │ named pipe (ACL: SYSTEM only)                       │
 │          ▼                                                     │
 │  lservice.exe desktop-helper --session N                      │
@@ -107,6 +111,11 @@ remote desktop is the hardest part of the project. We get Tailscale identity any
   (Esc, Tab, sticky Ctrl/Alt/Shift/Win with lock state, arrows, Home/End/PgUp/PgDn, F-keys
   popover, and common combos). Desktop, Terminal, and Editor all use it.
 - Light and dark themes, and a responsive layout from 360px phone to ultrawide.
+- **One PWA per PC.** The web app manifest is generated per machine. Its `name` and
+  `short_name` are the PC's name (editable in Settings), and you can pick an accent colour and
+  icon badge. Several installed PWAs ("Workstation", "Media PC", "Laptop") are then easy to tell
+  apart on a phone home screen or taskbar. Each address is a separate origin, so logins and
+  local storage stay separate per PC with no extra work.
 
 ---
 
@@ -117,8 +126,8 @@ remote desktop is the hardest part of the project. We get Tailscale identity any
   `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` + `CreateProcessAsUser`.
 - **Profiles** are auto-detected: PowerShell 7, Windows PowerShell, cmd, WSL distros, Git
   Bash, plus custom ones.
-- **Run as**: *logged-in user* (default), *elevated user* (linked token), or *SYSTEM* (admins
-  only, requires re-authentication).
+- **Run as**: *logged-in user* (default), *elevated user* (linked token), or *SYSTEM* (requires
+  re-authentication).
 - **Persistence**: sessions live in the service. Each keeps a 1–5 MB ring buffer of output
   that is replayed on reattach. A session survives browser disconnects and is killed after a
   configurable idle time.
@@ -143,9 +152,9 @@ bandwidth*.
 **Cursor** is sent separately (shape bitmap and position) and drawn locally on the client.
 The pointer feels instant even when video lags.
 
-**Displays**: monitor picker or all monitors stitched together. An optional "match my
-screen" mode temporarily sets the remote resolution to fit the device and reverts on
-disconnect.
+**Displays**: see *Multi-monitor and screen switching* below. An optional "match my screen"
+mode temporarily sets the remote resolution of the viewed monitor to fit the device and
+reverts on disconnect.
 
 **Secure desktop**: the helper follows `OpenInputDesktop` changes, so the lock screen, UAC, and
 Ctrl+Alt+Del work. Ctrl+Alt+Del uses `SendSAS`, and the installer sets the
@@ -185,6 +194,40 @@ API).
 - Also on mobile: Screen Wake Lock, landscape/fullscreen PWA, and haptic tick on click
   (Android).
 
+**Multi-monitor and screen switching**
+
+Workstations with several monitors are a first-class case.
+- **Display enumeration**: the helper lists outputs with name, resolution, DPI scale,
+  position in the virtual desktop and which one is primary. It pushes an update when a
+  monitor is plugged in or removed, or when resolution or arrangement changes.
+- **Screen switcher**:
+  - The toolbar shows a **mini layout map**: one live thumbnail per monitor (refreshed about
+    once a second, low resolution), arranged like Windows display settings. Tap a monitor to
+    switch to it.
+  - The **All** view shows the whole virtual desktop stitched at reduced scale. It is useful to
+    find a window, then tap to zoom into that monitor.
+  - Desktop browsers: `Ctrl+Alt+1…9` switches to monitor N, `Ctrl+Alt+0` shows All, and
+    `Ctrl+Alt+←/→` goes to the previous or next monitor. All shortcuts can be rebound.
+  - Mobile: a **two-finger edge swipe** left or right moves to the neighbouring monitor (it
+    doesn't clash with two-finger scroll, which starts away from the edge). The switcher is
+    also always one tap away on the toolbar.
+- **Cursor follows the screen**: switching monitors can move the remote cursor to the centre
+  of the new monitor (on by default, optional). In trackpad mode, pushing the cursor past a
+  monitor edge **switches the view automatically** to the monitor it moved onto. In
+  direct-touch mode, taps map into the monitor you're viewing.
+- **Several monitors at once** (desktop clients): "Pop out" opens a monitor in its own browser
+  window, so with two local screens you can put remote monitor 1 on one and monitor 2 on the
+  other. Each window is an independent stream (`/api/desktop?display=N`) sharing one input
+  path.
+- **Implementation**:
+  - One DDA duplication and one encoder per *viewed* output. Encoding stops for monitors
+    nobody is watching. Thumbnails come from a cheap downscaled grab, not the H.264 stream.
+  - Switching sends an IDR (full frame) request, so the new screen appears in one frame and
+    doesn't build up from a grey picture.
+  - Input coordinates use the virtual-desktop space (`MOUSEEVENTF_VIRTUALDESK`), so mixed DPI
+    and negative-origin layouts (a monitor left of or above the primary) work.
+  - Your last-viewed monitor is remembered per device.
+
 **Later**: audio (WASAPI loopback → Opus → WebCodecs AudioDecoder), H.265 or AV1, and WebRTC
 transport (pion is not an option in Rust, so `webrtc-rs`) for lossy networks.
 
@@ -209,8 +252,8 @@ transport (pion is not an option in Rust, so `webrtc-rs`) for lossy networks.
   preview. Properties are shown (size, dates, attributes, owner).
 - **Actions**: "Open in Editor", "Open Terminal here", "Open on PC" (launches in the user
   session), and "Copy path".
-- **Identity**: operations run as the requesting user's mapped Windows account by
-  impersonation by default. Admins can toggle "elevated" mode. Long paths (`\\?\`) and UNC
+- **Identity**: operations run as the logged-in Windows user by impersonation by default. You
+  can toggle "elevated" mode (with re-authentication). Long paths (`\\?\`) and UNC
   paths are supported.
 
 ### 4.4 Tasks (task manager)
@@ -242,7 +285,8 @@ transport (pion is not an option in Rust, so `webrtc-rs`) for lossy networks.
   an action app.
 
 ### 4.6 Settings
-Users and roles, auth methods, Tailscale status, terminal profiles, desktop quality
+PC name, accent colour and icon (used by the PWA manifest), auth methods (passkeys,
+password, allowed Tailscale login), Tailscale status, terminal profiles, desktop quality
 defaults, Key Bar layout, audit log viewer, updates, and backup/export of config and apps.
 
 ---
@@ -263,7 +307,6 @@ icon: lucide:download          # lucide:*, emoji:*, file:icon.png, exe:C:\path\a
 color: "#4f7cff"
 description: Grab a video into Downloads with yt-dlp
 confirm: false                  # or a string prompt
-roles: [admin, user]            # who can see/run it
 inputs:
   - { id: url, label: Video URL, type: text, required: true }
   - { id: audio_only, label: Audio only, type: toggle, default: false }
@@ -326,19 +369,20 @@ The agent runs as SYSTEM and is a remote-control tool, so security is a first-cl
   need a secure context. An alternative is to bind to the Tailscale interface IP and use a
   `tailscale cert` certificate. The agent **never** binds `0.0.0.0` by default.
 - **Identity**:
+  There is **one owner** and no user accounts.
   1. **Tailscale identity**: `tailscale serve` injects `Tailscale-User-Login` headers, which
      are trusted *only* on loopback connections. In direct-bind mode, identity comes from
-     LocalAPI `whois` on the peer IP. Tailnet users map to LService users and roles, and users
-     not on the allowlist are denied.
-  2. **Local accounts**: Argon2id password, plus TOTP and/or **passkeys (WebAuthn)**. These
-     cover non-Tailscale setups and serve as a second factor.
-- **First run**: the installer prints or shows a one-time **claim code**. The first person to
-  enter it becomes admin. Alternatively, the device owner's tailnet identity is
-  auto-proposed.
+     LocalAPI `whois` on the peer IP. Only the owner's tailnet login is let in. Any other
+     tailnet device or shared-in user is denied.
+  2. **Owner credential**: a **passkey (WebAuthn)** and/or an Argon2id password with TOTP. It
+     is used for non-Tailscale setups, and as the step-up check before dangerous actions.
+- **First run**: the installer shows a one-time **claim code**. Entering it binds the
+  instance to your tailnet login and lets you register a passkey. Later claims are
+  refused unless you reset from the PC itself (`lservice reset-owner`).
 - **Sessions**: `HttpOnly; Secure; SameSite=Strict` cookies, with **Origin checks on every
   WebSocket** (blocks cross-site WS hijacking). Login is rate-limited.
-- **Roles**: admin, user, and viewer (view-only desktop, no shell). App-level permissions.
-  **Step-up re-auth** is required for SYSTEM shells and for creating SYSTEM-level actions.
+- **Step-up re-auth** (passkey or password) is required for SYSTEM shells, elevated file
+  mode, and saving actions that run as SYSTEM. It lasts a few minutes.
 - **Audit log**: logins, sessions opened, file writes and deletes, kills, and action runs.
 - **Hardening**:
   - The named pipe ACL allows SYSTEM only, and the helper verifies the service PID.
@@ -351,7 +395,8 @@ The agent runs as SYSTEM and is a remote-control tool, so security is a first-cl
 ## 7. API surface (sketch)
 
 ```
-GET  /api/me · POST /api/auth/login · /logout · /webauthn/*
+GET  /api/me · POST /api/auth/login · /logout · /stepup · /webauthn/*
+GET  /manifest.webmanifest              # generated per PC (name, colour, icon)
 GET  /api/system/summary
 WS   /api/events                       # notifications, job progress, presence
 
@@ -359,9 +404,11 @@ POST /api/term              → {id}     # create (profile, run_as, cwd, size)
 GET  /api/term                         # list live sessions
 WS   /api/term/:id                     # attach (replays scrollback)
 
-WS   /api/desktop?display=0&preset=auto
-     ↑ client: input (mouse/key/unicode/wheel), ack, clipboard, quality, sas
-     ↓ server: config, video NAL units, cursor shape/pos, clipboard, displays
+GET  /api/desktop/displays             # layout map
+WS   /api/desktop?display=0|all&preset=auto
+     ↑ client: input (mouse/key/unicode/wheel), ack, clipboard, quality, sas, switch_display
+     ↓ server: config, video NAL units, cursor shape/pos, clipboard, displays_changed
+WS   /api/desktop/thumbs                # low-rate per-monitor thumbnails
 
 GET  /api/fs/list?path=  · /stat · /resolve-shortcut · /thumb · /download
 PUT  /api/fs/upload (tus-style chunks) · POST /api/fs/ops (copy/move/delete/rename/mkdir)
@@ -387,7 +434,7 @@ LService/
 ├─ agent/                    Rust workspace
 │  ├─ lservice/              bin: subcommands service|desktop-helper|install|uninstall|run (dev)
 │  └─ crates/
-│     ├─ core/               config, db, auth, audit, router, embed web
+│     ├─ core/               config, db, owner auth, audit, router, embed web, manifest
 │     ├─ winsvc/             service host, WTS session watcher, helper spawner
 │     ├─ ipc/                service ↔ helper named-pipe protocol
 │     ├─ desktop/            capture, encode, input, cursor, clipboard
@@ -429,15 +476,15 @@ LService/
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M0** | **Skeleton**: workspace, axum server, embedded Svelte, home screen, Tailscale-header and password auth, claim flow, SQLite, CI, `lservice install` as a service | You open the tailnet URL on a phone, log in, and see the app grid |
+| **M0** | **Skeleton**: workspace, axum server, embedded Svelte, home screen, owner auth (Tailscale identity + passkey/password), claim flow, per-PC PWA manifest, SQLite, CI, `lservice install` as a service | You open the tailnet URL on a phone, install it as an app named after the PC, and see the app grid |
 | **M1** | **Terminal**: ConPTY, profiles, run-as, persistent sessions with replay, tabs, Key Bar | PowerShell is usable from a phone, and a session survives closing the tab |
 | **M2** | **Files + Editor**: listing, shortcuts/favorites, ops jobs, upload/download, previews, CodeMirror with encoding/EOL and conflict handling | You can edit a CRLF UTF-16 file without corrupting it, and `.lnk` files navigate |
 | **M3** | **Tasks**: processes, perf charts, services, startup | Kill a process tree and restart a service from a phone |
-| **M4** | **Desktop v1**: helper spawn, DDA + MF H.264, WebCodecs, desktop mouse/keyboard, cursor channel, flow control | 1080p60 at < 80 ms glass-to-glass on LAN via Tailscale |
-| **M5** | **Desktop v2**: trackpad and direct modes, IME keyboard, `visualViewport`, multi-monitor, clipboard, secure desktop/UAC, SAS, presets, privacy overlay, OpenH264 fallback | You can unlock the PC, approve UAC, and type an email with swipe keyboard, all from a phone |
+| **M4** | **Desktop v1**: helper spawn, DDA + MF H.264, WebCodecs, desktop mouse/keyboard, cursor channel, flow control, **display enumeration and basic screen switching** | 1080p60 at < 80 ms glass-to-glass on LAN via Tailscale, and you can switch between two monitors |
+| **M5** | **Desktop v2**: trackpad and direct modes, IME keyboard, `visualViewport`, full multi-monitor (layout map with thumbnails, swipe and hotkeys, cursor-follows/edge-switch, All view, pop-out windows, hotplug), clipboard, secure desktop/UAC, SAS, presets, privacy overlay, OpenH264 fallback | You can unlock the PC, approve UAC, and type an email with swipe keyboard, all from a phone |
 | **M6** | **Action apps**: YAML schema, App Builder UI, runner, all step types, output streaming, history, Quick actions, PWA shortcuts, then schedules and webhooks | You build a "Game mode" macro in the UI in under 2 minutes |
 | **M7** | **Ship**: MSI, code signing, self-update, audit viewer, docs, threat model review | Clean install on a fresh Win11 box in less than 5 minutes |
-| Later | Audio, file drag-out, WebRTC transport, LSP, web-bundle apps, **hub mode** (lists other LService agents via Tailscale LocalAPI peers with tag `tag:lservice`), session picker for RDP sessions | — |
+| Later | Audio, file drag-out, WebRTC transport, LSP, web-bundle apps, session picker for RDP sessions | — |
 
 M1–M3 can proceed in parallel with M4 once M0 is done. Desktop is the long pole and should
 start early.
@@ -454,17 +501,15 @@ start early.
 | Antivirus flags it as a RAT | Code signing, a public repo, reproducible builds, an obvious installer and tray/overlay indicator, and submission to Microsoft for analysis. |
 | Running as SYSTEM increases the blast radius | Least privilege by default (user token for shells, files, and actions), step-up for SYSTEM, audit log, loopback-only bind. |
 | WebCodecs gaps on older iOS | Feature detection, with a JPEG fallback path. |
+| Mixed-DPI and odd monitor layouts break input mapping | Use virtual-desktop coordinates throughout. Mark the helper per-monitor DPI aware (v2). Test with a negative-origin and portrait monitor. |
 
 ---
 
-## 12. Open questions (defaults assumed)
+## 12. Decisions
 
-1. **Users**: just you, or a small household or team? *Default: multi-user with roles. It
-   costs little.*
-2. **Multiple sessions**: control RDP and fast-user-switch sessions too, or only the
-   console? *Default: console only in v1.*
-3. **Hub mode**: one UI for several PCs? *Default: per-PC UI now, hub later.*
-4. **Non-Tailscale use**: LAN with your own certificate, or a reverse proxy? *Default:
-   supported via a direct-bind + cert config, documented but not the primary path.*
-5. **License**: *Default: MIT or Apache-2.0 dual license (Rust norm). Pick AGPL-3.0 if you
-   want forks to stay open.*
+- **Licence**: AGPL-3.0 (see `LICENSE`).
+- **Users**: single owner, with no accounts or roles.
+- **Multiple PCs**: one address per PC, with one PWA installed per address and no hub.
+- **Sessions**: only the console session in v1. RDP and fast-user-switch sessions come later.
+- **Non-Tailscale use**: supported via direct bind with your own certificate. It's documented
+  but isn't the primary path.
