@@ -252,3 +252,46 @@ test('command palette jumps to apps, paths and recent items', async ({ page }) =
   expect(errors).toEqual([]);
 });
 
+
+test('two apps side by side: Files opens files in the Editor beside it', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  await page.goto('/');
+  expect((await api(page, 'POST', '/api/fs/newfile', { path: join(work, 'beside.txt') })).status).toBeLessThan(300);
+  await page.goto('/#/files?path=' + encodeURIComponent(work));
+  await expect(page.locator('.item', { hasText: 'beside.txt' })).toBeVisible();
+  await page.getByRole('button', { name: 'Side by side', exact: true }).click();
+  await page.getByText('Editor beside').click();
+  const side = page.locator('section.side');
+  await expect(side).toBeVisible();
+  // opening a text file in Files lands in the Editor beside it; Files stays put
+  await page.locator('main .item', { hasText: 'beside.txt' }).dblclick();
+  await expect(side.locator('.cm-content')).toBeVisible();
+  await expect(page).toHaveURL(/#\/files\?path=/);
+  // swap, then close the side pane from its own bar
+  await page.getByRole('button', { name: 'Side by side', exact: true }).click();
+  await page.getByText('Swap sides').click();
+  await expect(page).toHaveURL(/#\/editor/);
+  await expect(side.locator('.item', { hasText: 'beside.txt' })).toBeVisible();
+  await side.getByRole('button', { name: 'Close side by side' }).click();
+  await expect(side).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('switching apps resumes where each was left', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  await page.goto('/#/files?path=' + encodeURIComponent(work + '/sub'));
+  await expect(page.locator('.crumbs').getByRole('button', { name: 'sub' })).toBeVisible();
+  await page.goto('/#/tasks/services');
+  await expect(page).toHaveURL(/#\/tasks\/services/);
+  // a bare link to Files goes back to the folder it showed
+  await page.locator('a.ri[href="#/files"]').click();
+  await expect(page).toHaveURL(/#\/files\?path=.*sub/);
+  await page.getByRole('button', { name: 'Switch apps' }).click();
+  const sw = page.getByRole('dialog', { name: 'Switch apps' });
+  await expect(sw.getByText('Tasks', { exact: true })).toBeVisible();
+  await sw.getByText('Tasks', { exact: true }).click();
+  await expect(page).toHaveURL(/#\/tasks\/services/);
+  expect(errors).toEqual([]);
+});

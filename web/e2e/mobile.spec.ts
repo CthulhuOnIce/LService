@@ -30,3 +30,19 @@ test('terminal draws its output on a phone', async ({ page }) => {
   await expect(page.locator('.xterm-rows')).toContainText('phone-42');
   expect(errors).toEqual([]);
 });
+
+test('the dock on a phone switches between open apps', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/tasks/services');
+  await expect(page).toHaveURL(/#\/tasks\/services/);
+  await page.goto('/#/settings');
+  const dock = page.getByRole('navigation', { name: 'Apps' });
+  await expect(dock).toBeVisible();
+  await dock.getByRole('link', { name: 'Tasks' }).click();
+  await expect(page).toHaveURL(/#\/tasks\/services/);
+  await dock.getByRole('button', { name: 'Switch apps' }).click();
+  await expect(page.getByRole('dialog', { name: 'Switch apps' }).getByText('Settings', { exact: true })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});

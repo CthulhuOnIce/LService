@@ -247,7 +247,7 @@
     font-size: 13px;
     align-self: end;
   }
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .acts .btn:nth-child(3) {
       display: none;
     }

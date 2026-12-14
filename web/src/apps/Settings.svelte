@@ -4,10 +4,14 @@
   import AppIcon from '../components/AppIcon.svelte';
   import Modal from '../components/Modal.svelte';
   import { get, post, put, del, req, qs, fmtTime, fmtAgo, passkeyRegister, passkeysSupported } from '../lib/api';
-  import { app, route, replaceRoute, toast, toastError, setTheme, applyAccent, refreshStatus, refreshSummary, narrow } from '../lib/state.svelte';
+  import { app, toast, toastError, setTheme, applyAccent, refreshStatus, refreshSummary } from '../lib/state.svelte';
+  import { pane } from '../lib/pane.svelte';
   import { confirmDialog, promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
   import { Settings2, Shield, Monitor, SquareTerminal, Globe, Download, ScrollText, Info, KeyRound, Fingerprint, Smartphone, Trash2, LogOut, Plus, Check, ChevronLeft, RefreshCw, Copy, ExternalLink, Upload } from '@lucide/svelte';
+
+  const P = pane();
+  const { route, replaceRoute } = P;
 
   const meta = builtinApps.find((a) => a.id === 'settings')!;
   const SECTIONS = [
@@ -22,7 +26,7 @@
   ] as const;
   type Sec = (typeof SECTIONS)[number]['id'];
 
-  const sec = $derived((route.path[0] as Sec) || (narrow.v ? '' : 'general'));
+  const sec = $derived((route.path[0] as Sec) || (P.narrow ? '' : 'general'));
   const open = (s: Sec | '') => replaceRoute('settings', s ? [s] : []);
 
   let cfg = $state<any>(null);
@@ -273,7 +277,7 @@
 </script>
 
 <div class="settings">
-  <AppBar title={narrow.v && sec ? title : meta.name} icon={meta.icon} color={meta.color}>
+  <AppBar title={P.narrow && sec ? title : meta.name} icon={meta.icon} color={meta.color}>
     {#if dirty}
       <button class="btn ghost sm" onclick={() => (cfg = JSON.parse(saved))}>Discard</button>
       <button class="btn primary sm" disabled={saving} onclick={save}>{#if saving}<span class="spinner sm"></span>{:else}<Check size={16} />{/if} Save</button>
@@ -281,7 +285,7 @@
   </AppBar>
 
   <div class="body">
-    {#if !narrow.v || !sec}
+    {#if !P.narrow || !sec}
       <nav class="nav" aria-label="Settings sections">
         {#each SECTIONS as s}
           {@const I = s.icon}
@@ -292,7 +296,7 @@
 
     {#if sec}
       <main class="content">
-        {#if narrow.v}<button class="btn ghost sm back" onclick={() => open('')}><ChevronLeft size={16} /> Settings</button>{/if}
+        {#if P.narrow}<button class="btn ghost sm back" onclick={() => open('')}><ChevronLeft size={16} /> Settings</button>{/if}
         {#if !cfg}
           <div class="empty"><span class="spinner"></span></div>
         {:else if sec === 'general'}
@@ -799,7 +803,7 @@
     letter-spacing: 0.2em;
     text-align: center;
   }
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .nav {
       width: 100%;
       border-right: 0;

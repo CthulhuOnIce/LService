@@ -87,11 +87,42 @@ function parseHash(): Route {
 
 export const route = $state<Route>(parseHash());
 
+// Apps opened in this tab, most recent first, and where each was left, so switching back
+// to an app returns to the same folder, file, session or page.
+const VISITED = 'ls.visited';
+export const visited = $state<{ order: string[]; last: Record<string, string> }>(
+  (() => {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(VISITED) ?? 'null');
+      if (v && Array.isArray(v.order)) return v;
+    } catch {
+      /* ignore */
+    }
+    return { order: [], last: {} };
+  })(),
+);
+function noteRoute() {
+  if (!route.app || route.app === 'run') return;
+  visited.last[route.app] = location.hash;
+  visited.order = [route.app, ...visited.order.filter((a) => a !== route.app)].slice(0, 10);
+  sessionStorage.setItem(VISITED, JSON.stringify(visited));
+}
+noteRoute();
+
 window.addEventListener('hashchange', () => {
-  const r = parseHash();
+  let r = parseHash();
+  // a bare link to another app (#/files) resumes where that app was left
+  if (r.app && r.app !== route.app && !r.path.length && !r.query.size) {
+    const h = visited.last[r.app];
+    if (h && h !== location.hash) {
+      history.replaceState(null, '', h);
+      r = parseHash();
+    }
+  }
   route.app = r.app;
   route.path = r.path;
   route.query = r.query;
+  noteRoute();
 });
 
 export function go(app: string, path: string[] = [], query?: Record<string, string | undefined>) {
@@ -119,6 +150,7 @@ export function replaceRoute(app: string, path: string[] = [], query?: Record<st
   route.app = r.app;
   route.path = r.path;
   route.query = r.query;
+  noteRoute();
 }
 
 // ---------- theme ----------

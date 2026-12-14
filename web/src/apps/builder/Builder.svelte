@@ -5,12 +5,16 @@
   import Modal from '../../components/Modal.svelte';
   import AppEditor from './AppEditor.svelte';
   import { get, post, del, fmtAgo } from '../../lib/api';
-  import { route, go, toastError, onEvent } from '../../lib/state.svelte';
+  import { toastError, onEvent } from '../../lib/state.svelte';
+  import { pane } from '../../lib/pane.svelte';
   import { openMenu } from '../../lib/menu.svelte';
   import { confirmDialog } from '../../lib/dialog.svelte';
   import { runApp, runner, type AppSummary } from '../../lib/runner.svelte';
   import { builtinApps } from '../../lib/apps';
   import { Plus, Play, Pencil, MoreVertical, Trash2, Copy, Clock, Webhook, Pin, TriangleAlert, CircleCheck, X, FileCode, Zap } from '@lucide/svelte';
+
+  const P = pane();
+  const { route, go } = P;
 
   const meta = builtinApps.find((a) => a.id === 'apps')!;
   let apps = $state<AppSummary[] | null>(null);

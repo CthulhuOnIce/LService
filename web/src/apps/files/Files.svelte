@@ -5,13 +5,17 @@
   import { icons } from '../../lib/icons';
   import Preview from './Preview.svelte';
   import { get, post, put, del, qs, fmtBytes, fmtTime } from '../../lib/api';
-  import { route, go, replaceRoute, toast, toastError, onEvent, narrow, isTouch } from '../../lib/state.svelte';
+  import { toast, toastError, onEvent, isTouch } from '../../lib/state.svelte';
+  import { pane } from '../../lib/pane.svelte';
   import { openMenu } from '../../lib/menu.svelte';
   import { confirmDialog, promptDialog } from '../../lib/dialog.svelte';
   import { uploadFile, filesFromDrop, joinPath } from '../../lib/upload.svelte';
   import { builtinApps } from '../../lib/apps';
   import type { MenuItem } from '../../components/Menu.svelte';
   import { type Entry, iconFor, iconColor, crumbs, join, baseName, isText, isImage, isVideo, isAudio, isPdf, thumbable } from './fileutil';
+
+  const P = pane();
+  const { route, go, replaceRoute } = P;
   import {
     ArrowLeft, ArrowRight, ArrowUp, RefreshCw, Search, LayoutGrid, List, Eye, EyeOff, ShieldAlert, FolderPlus, FilePlus, Upload, FolderUp,
     MoreVertical, Star, StarOff, Copy, Scissors, ClipboardPaste, Trash2, Pencil, Download, ExternalLink, Link, SquareTerminal, FileCode,
@@ -659,8 +663,8 @@
   </AppBar>
 
   <div class="body">
-    {#if drawer && narrow.v}<button class="scrim" aria-label="Close sidebar" onclick={() => (drawer = false)}></button>{/if}
-    <aside class:open={drawer} class:narrow={narrow.v}>
+    {#if drawer && P.narrow}<button class="scrim" aria-label="Close sidebar" onclick={() => (drawer = false)}></button>{/if}
+    <aside class:open={drawer} class:narrow={P.narrow}>
       {#if roots}
         <div class="sec">Places</div>
         {#each roots.known as k (k.path)}
@@ -708,9 +712,9 @@
 
     <section class="main">
       <div class="tools">
-        {#if narrow.v}<button class="btn ghost icon" aria-label="Places" onclick={() => (drawer = !drawer)}><MenuIcon size={18} /></button>{/if}
+        {#if P.narrow}<button class="btn ghost icon" aria-label="Places" onclick={() => (drawer = !drawer)}><MenuIcon size={18} /></button>{/if}
         <button class="btn ghost icon" aria-label="Back" title="Back (Alt+←)" onclick={() => history.back()}><ArrowLeft size={18} /></button>
-        {#if !narrow.v}<button class="btn ghost icon" aria-label="Forward" title="Forward (Alt+→)" onclick={() => history.forward()}><ArrowRight size={18} /></button>{/if}
+        {#if !P.narrow}<button class="btn ghost icon" aria-label="Forward" title="Forward (Alt+→)" onclick={() => history.forward()}><ArrowRight size={18} /></button>{/if}
         <button class="btn ghost icon" aria-label="Up" title="Up (Backspace)" disabled={crumbList.length < 2} onclick={up}><ArrowUp size={18} /></button>
         {#if editPath}
           <input class="input pathedit" bind:value={pathInput} onblur={commitPath} onkeydown={(e) => (e.key === 'Enter' ? commitPath() : e.key === 'Escape' ? (editPath = false) : null)} spellcheck="false" autocapitalize="off" />
@@ -763,7 +767,7 @@
             <button class="btn ghost icon sm" aria-label="Clear clipboard" onclick={() => (clip = null)}><X size={14} /></button>
           {/if}
           <button class="btn ghost sm" onclick={sortMenu} title="Sort">{#if sortAsc}<ArrowUpNarrowWide size={15} />{:else}<ArrowDownNarrowWide size={15} />{/if} <span class="lbl">{{ name: 'Name', size: 'Size', mtime: 'Date', type: 'Type' }[sortKey]}</span></button>
-          {#if !narrow.v}
+          {#if !P.narrow}
             <button class="btn ghost sm" onclick={newFolder}><FolderPlus size={15} /> New folder</button>
             <button class="btn ghost sm" onclick={() => fileInput?.click()}><Upload size={15} /> Upload</button>
           {/if}
@@ -802,7 +806,7 @@
             {#if !results && !filter}<p class="dim small">Drop files here to upload.</p>{/if}
           </div>
         {:else}
-          {#if view === 'list' && !narrow.v}
+          {#if view === 'list' && !P.narrow}
             <div class="head">
               <button class="grow" onclick={() => (sortKey === 'name' ? (sortAsc = !sortAsc) : ((sortKey = 'name'), (sortAsc = true)))}>Name</button>
               <button class="c-date" onclick={() => (sortKey === 'mtime' ? (sortAsc = !sortAsc) : ((sortKey = 'mtime'), (sortAsc = false)))}>Modified</button>
@@ -842,11 +846,11 @@
               </span>
               <span class="nm">
                 <span class="ellipsis">{e.name}</span>
-                {#if view === 'list' && (narrow.v || results)}
+                {#if view === 'list' && (P.narrow || results)}
                   <span class="dim small ellipsis">{results ? e.path : `${fmtDate(e.mtime)}${isDirLike(e) ? '' : ' · ' + fmtBytes(e.size)}`}</span>
                 {/if}
               </span>
-              {#if view === 'list' && !narrow.v && !results}
+              {#if view === 'list' && !P.narrow && !results}
                 <span class="dim small c-date">{fmtDate(e.mtime)}</span>
                 <span class="dim small ellipsis c-type">{isDirLike(e) ? 'Folder' : e.kind === 'shortcut' ? 'Shortcut' : e.ext ? e.ext.toUpperCase() : 'File'}</span>
                 <span class="dim small r c-size">{isDirLike(e) ? '' : fmtBytes(e.size)}</span>
@@ -881,7 +885,7 @@
         </div>
       {/if}
 
-      {#if narrow.v && !selected.size && !results}
+      {#if P.narrow && !selected.size && !results}
         <button class="fab" aria-label="Upload or create" onclick={(e) => openMenu({ x: innerWidth - 220, y: innerHeight - 260 }, [
           { label: 'Upload files', icon: Upload, run: () => fileInput?.click() },
           { label: 'Upload folder', icon: FolderUp, run: () => folderInput?.click() },
@@ -1338,7 +1342,7 @@
       transform: rotate(360deg);
     }
   }
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .list.v-list .item {
       min-height: 56px;
     }

@@ -8,13 +8,17 @@
   import '@xterm/xterm/css/xterm.css';
   import AppBar from '../components/AppBar.svelte';
   import { get, post, del, req, qs, wsUrl } from '../lib/api';
-  import { app, route, go, replaceRoute, toastError, isTouch, toast } from '../lib/state.svelte';
+  import { app, toastError, isTouch, toast } from '../lib/state.svelte';
+  import { pane } from '../lib/pane.svelte';
   import { findPaths } from './termlinks';
   import { remember, forget } from '../lib/recent.svelte';
   import { openMenu } from '../lib/menu.svelte';
   import { promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
   import { Plus, X, Search, ClipboardPaste, Copy, ShieldAlert, ChevronDown, ZoomIn, ZoomOut, Keyboard, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoreVertical, Columns2, Rows2, Square, Check } from '@lucide/svelte';
+
+  const P = pane();
+  const { route, go, replaceRoute } = P;
 
   interface Info {
     id: string;
@@ -660,7 +664,7 @@
   .btn.on {
     color: var(--accent);
   }
-  @media (max-width: 560px) {
+  @container pane (max-width: 560px) {
     .hide-narrow {
       display: none;
     }

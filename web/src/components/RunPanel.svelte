@@ -2,7 +2,9 @@
   import Modal from './Modal.svelte';
   import { runner } from '../lib/runner.svelte';
   import { del, wsUrl } from '../lib/api';
-  import { go, toastError } from '../lib/state.svelte';
+  import { toastError } from '../lib/state.svelte';
+  import { pane } from '../lib/pane.svelte';
+  const { go } = pane();
   import { onDestroy } from 'svelte';
 
   let { id, name, inline = false }: { id: string; name: string; inline?: boolean } = $props();

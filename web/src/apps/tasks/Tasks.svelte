@@ -4,12 +4,16 @@
   import Modal from '../../components/Modal.svelte';
   import Chart from './Chart.svelte';
   import { get, post, req, qs, wsUrl, fmtBytes, fmtDuration, fmtTime } from '../../lib/api';
-  import { route, replaceRoute, toast, toastError, narrow, isTouch } from '../../lib/state.svelte';
+  import { toast, toastError, isTouch } from '../../lib/state.svelte';
+  import { pane } from '../../lib/pane.svelte';
   import { openMenu } from '../../lib/menu.svelte';
   import { confirmDialog, promptDialog } from '../../lib/dialog.svelte';
   import { builtinApps } from '../../lib/apps';
   import type { MenuItem } from '../../components/Menu.svelte';
   import { Search, X, Skull, Pause, Play, Gauge, Cpu, FolderOpen, Copy, Info, ListTree, RefreshCw, Square, RotateCw, Power, LogOut, Lock, MessageSquare, MoreVertical, ChevronRight, ChevronDown, ArrowUp, ArrowDown } from '@lucide/svelte';
+
+  const P = pane();
+  const { route, replaceRoute } = P;
 
   interface Proc { pid: number; ppid: number | null; name: string; exe: string; cmd: string; user: string; cpu: number; mem: number; vmem: number; read_bps: number; write_bps: number; status: string; start: number }
   interface Gpu { name: string; util: number; mem_used: number; mem_total: number }
@@ -386,7 +390,7 @@
     b?.close();
   });
 
-  const memPct = $derived(perf ? (perf.mem_used / perf.mem_total) * 100 : (sysMem.used / sysMem.total) * 100);
+  const memPct = $derived(perf?.mem_total ? (perf.mem_used / perf.mem_total) * 100 : sysMem.total ? (sysMem.used / sysMem.total) * 100 : NaN);
   const SortIcon = $derived(sortAsc ? ArrowUp : ArrowDown);
 </script>
 
@@ -395,7 +399,7 @@
 <div class="tasks">
   <AppBar title={meta.name} icon={meta.icon} color={meta.color}>
     <span class="meter" title="CPU"><Cpu size={14} /> {(perf?.cpu ?? sysCpu).toFixed(0)}%</span>
-    <span class="meter" title="Memory">RAM {memPct.toFixed(0)}%</span>
+    <span class="meter" title="Memory">RAM {Number.isFinite(memPct) ? memPct.toFixed(0) + '%' : '–'}</span>
   </AppBar>
 
   <nav class="tabs" aria-label="Sections">
@@ -409,7 +413,7 @@
       <div class="search"><Search size={15} /><input placeholder="Filter by name, PID, user or command" bind:value={filter} />{#if filter}<button class="btn ghost icon sm" aria-label="Clear" onclick={() => (filter = '')}><X size={14} /></button>{/if}</div>
       <button class="btn ghost sm" class:on={tree} title="Show as tree" onclick={() => (tree = !tree)}><ListTree size={16} /> <span class="lbl">Tree</span></button>
       <button class="btn ghost sm" class:on={paused} title="Pause updates" onclick={() => (paused = !paused)}>{#if paused}<Play size={16} />{:else}<Pause size={16} />{/if} <span class="lbl">{paused ? 'Resume' : 'Pause'}</span></button>
-      {#if !narrow.v}<span class="dim small">{procs.length} processes</span>{/if}
+      {#if !P.narrow}<span class="dim small">{procs.length} processes</span>{/if}
     </div>
     <div class="table-wrap">
       {#if !procs.length}
@@ -419,11 +423,11 @@
           <thead>
             <tr>
               <th class="name"><button onclick={() => sortBy('name')}>Name {#if sortKey === 'name'}<SortIcon size={12} />{/if}</button></th>
-              {#if !narrow.v}<th class="n"><button onclick={() => sortBy('pid')}>PID {#if sortKey === 'pid'}<SortIcon size={12} />{/if}</button></th>
+              {#if !P.narrow}<th class="n"><button onclick={() => sortBy('pid')}>PID {#if sortKey === 'pid'}<SortIcon size={12} />{/if}</button></th>
                 <th><button onclick={() => sortBy('user')}>User {#if sortKey === 'user'}<SortIcon size={12} />{/if}</button></th>{/if}
               <th class="n"><button onclick={() => sortBy('cpu')}>CPU {#if sortKey === 'cpu'}<SortIcon size={12} />{/if}</button></th>
               <th class="n"><button onclick={() => sortBy('mem')}>Memory {#if sortKey === 'mem'}<SortIcon size={12} />{/if}</button></th>
-              {#if !narrow.v}<th class="n"><button onclick={() => sortBy('io')}>Disk {#if sortKey === 'io'}<SortIcon size={12} />{/if}</button></th>{/if}
+              {#if !P.narrow}<th class="n"><button onclick={() => sortBy('io')}>Disk {#if sortKey === 'io'}<SortIcon size={12} />{/if}</button></th>{/if}
               <th class="act"></th>
             </tr>
           </thead>
@@ -440,12 +444,12 @@
                   <span class="ellipsis">{p.name}</span>
                   {#if tree && r.kids && !expanded.has(p.pid)}<span class="kids">{r.kids}</span>{/if}
                   {#if p.status === 'stopped'}<span class="badge">suspended</span>{/if}
-                  {#if narrow.v}<span class="sub dim">{p.pid} · {p.user}</span>{/if}
+                  {#if P.narrow}<span class="sub dim">{p.pid} · {p.user}</span>{/if}
                 </div></td>
-                {#if !narrow.v}<td class="n dim">{p.pid}</td><td class="dim ellipsis user">{p.user}</td>{/if}
+                {#if !P.narrow}<td class="n dim">{p.pid}</td><td class="dim ellipsis user">{p.user}</td>{/if}
                 <td class="n heat" style="--h:{Math.min(1, cpu / 50)}">{cpu.toFixed(1)}%</td>
                 <td class="n heat" style="--h:{Math.min(1, mem / (sysMem.total * 0.25))}">{fmtBytes(mem)}</td>
-                {#if !narrow.v}<td class="n dim">{ioOf(p) ? rate(ioOf(p)) : '—'}</td>{/if}
+                {#if !P.narrow}<td class="n dim">{ioOf(p) ? rate(ioOf(p)) : '—'}</td>{/if}
                 <td class="act"><button class="btn ghost icon sm" aria-label="Actions for {p.name}" onclick={(e) => (e.stopPropagation(), procMenu(e, p))}><MoreVertical size={16} /></button></td>
               </tr>
             {/each}
@@ -485,7 +489,7 @@
         <div class="detail">
           {#if perfSel === 'cpu'}
             <div class="dh"><h2>CPU</h2><span class="dim ellipsis">{perf.cpu_name}</span></div>
-            <Chart label="CPU utilization, last 60 seconds" series={[{ name: 'CPU', values: hist.cpu, color: 'var(--series-1)' }]} max={100} fmt={pct} height={narrow.v ? 150 : 220} points={N} />
+            <Chart label="CPU utilization, last 60 seconds" series={[{ name: 'CPU', values: hist.cpu, color: 'var(--series-1)' }]} max={100} fmt={pct} height={P.narrow ? 150 : 220} points={N} />
             <div class="stats">
               <div><span>Utilization</span><b>{pct(perf.cpu)}</b></div>
               {#if perf.cpu_freq}<div><span>Speed</span><b>{(perf.cpu_freq / 1000).toFixed(2)} GHz</b></div>{/if}
@@ -504,7 +508,7 @@
             </div>
           {:else if perfSel === 'mem'}
             <div class="dh"><h2>Memory</h2><span class="dim">{fmtBytes(perf.mem_total)} total</span></div>
-            <Chart label="Memory in use, last 60 seconds" series={[{ name: 'In use', values: hist.mem, color: 'var(--series-1)' }]} max={perf.mem_total} fmt={(v) => fmtBytes(v)} height={narrow.v ? 150 : 220} points={N} />
+            <Chart label="Memory in use, last 60 seconds" series={[{ name: 'In use', values: hist.mem, color: 'var(--series-1)' }]} max={perf.mem_total} fmt={(v) => fmtBytes(v)} height={P.narrow ? 150 : 220} points={N} />
             <div class="stats">
               <div><span>In use</span><b>{fmtBytes(perf.mem_used)}</b></div>
               <div><span>Available</span><b>{fmtBytes(perf.mem_total - perf.mem_used)}</b></div>
@@ -513,16 +517,16 @@
             </div>
           {:else if perfSel === 'disk'}
             <div class="dh"><h2>Disk</h2><span class="dim">all drives</span></div>
-            <Chart label="Disk throughput, last 60 seconds" series={[{ name: 'Read', values: hist.dr, color: 'var(--series-1)' }, { name: 'Write', values: hist.dw, color: 'var(--series-2)' }]} fmt={rate} height={narrow.v ? 150 : 220} points={N} />
+            <Chart label="Disk throughput, last 60 seconds" series={[{ name: 'Read', values: hist.dr, color: 'var(--series-1)' }, { name: 'Write', values: hist.dw, color: 'var(--series-2)' }]} fmt={rate} height={P.narrow ? 150 : 220} points={N} />
           {:else if perfSel === 'net'}
             <div class="dh"><h2>Network</h2><span class="dim">all adapters</span></div>
-            <Chart label="Network throughput, last 60 seconds" series={[{ name: 'Receive', values: hist.rx, color: 'var(--series-1)' }, { name: 'Send', values: hist.tx, color: 'var(--series-2)' }]} fmt={rate} height={narrow.v ? 150 : 220} points={N} />
+            <Chart label="Network throughput, last 60 seconds" series={[{ name: 'Receive', values: hist.rx, color: 'var(--series-1)' }, { name: 'Send', values: hist.tx, color: 'var(--series-2)' }]} fmt={rate} height={P.narrow ? 150 : 220} points={N} />
           {:else}
             {@const i = Number(perfSel.slice(3))}
             {@const g = perf.gpu[i]}
             {#if g}
               <div class="dh"><h2>GPU {i}</h2><span class="dim ellipsis">{g.name}</span></div>
-              <Chart label="GPU utilization, last 60 seconds" series={[{ name: 'GPU', values: hist.gpu[i] ?? [], color: 'var(--series-1)' }]} max={100} fmt={pct} height={narrow.v ? 150 : 220} points={N} />
+              <Chart label="GPU utilization, last 60 seconds" series={[{ name: 'GPU', values: hist.gpu[i] ?? [], color: 'var(--series-1)' }]} max={100} fmt={pct} height={P.narrow ? 150 : 220} points={N} />
               <div class="stats">
                 <div><span>Utilization</span><b>{pct(g.util)}</b></div>
                 {#if g.mem_total}<div><span>Dedicated memory</span><b>{fmtBytes(g.mem_used)} / {fmtBytes(g.mem_total)}</b></div>{/if}
@@ -546,15 +550,15 @@
         <div class="empty dim">No services match.</div>
       {:else}
         <table class="svcs">
-          <thead><tr><th>Service</th>{#if !narrow.v}<th>Status</th><th>Startup</th><th class="n">PID</th>{/if}<th class="act"></th></tr></thead>
+          <thead><tr><th>Service</th>{#if !P.narrow}<th>Status</th><th>Startup</th><th class="n">PID</th>{/if}<th class="act"></th></tr></thead>
           <tbody>
             {#each svcShown as s (s.name)}
               <tr oncontextmenu={(e) => svcMenu(e, s)}>
                 <td class="name" title={s.description}><div class="nm">
                   <button class="linkish ellipsis" onclick={() => showSvc(s)}><b>{s.display || s.name}</b></button>
-                  <span class="sub dim ellipsis">{s.display && s.display !== s.name ? s.name : ''}{narrow.v ? ` · ${s.state} · ${s.start}` : ''}</span>
+                  <span class="sub dim ellipsis">{s.display && s.display !== s.name ? s.name : ''}{P.narrow ? ` · ${s.state} · ${s.start}` : ''}</span>
                 </div></td>
-                {#if !narrow.v}
+                {#if !P.narrow}
                   <td><span class="badge {svcTone(s.state)}">{s.state}</span></td>
                   <td class="dim">{s.start}</td>
                   <td class="n dim">{s.pid ?? ''}</td>
@@ -1113,7 +1117,7 @@
       transform: rotate(360deg);
     }
   }
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .lbl {
       display: none;
     }

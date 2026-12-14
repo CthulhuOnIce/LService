@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { X } from '@lucide/svelte';
+  import { portal } from '../lib/portal';
 
   let {
     title,
@@ -21,7 +22,7 @@
 
 <svelte:window onkeydown={key} />
 
-<div class="backdrop" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && closable && onclose?.()}>
+<div class="backdrop" use:portal role="presentation" onpointerdown={(e) => e.target === e.currentTarget && closable && onclose?.()}>
   <div class="modal card" style="--w:{width}px" role="dialog" aria-modal="true" aria-label={title}>
     {#if title}
       <header>

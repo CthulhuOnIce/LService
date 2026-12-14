@@ -3,7 +3,9 @@
   // a settings page, or run one of your apps.
   import { onMount, tick } from 'svelte';
   import { get, qs } from '../lib/api';
-  import { app, go, toastError } from '../lib/state.svelte';
+  import { app, toastError } from '../lib/state.svelte';
+  import { pane } from '../lib/pane.svelte';
+  const { go } = pane();
   import { builtinApps } from '../lib/apps';
   import { runApp, type AppSummary } from '../lib/runner.svelte';
   import { recent, type RecentItem } from '../lib/recent.svelte';

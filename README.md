@@ -11,12 +11,19 @@ Open the PC's tailnet address on your phone or laptop, install it as an app name
 | App | What it does |
 |---|---|
 | **Desktop** | Live screen with H.264, HEVC or AV1 (hardware encoders where available) or JPEG.<br>**Monitors:** switch with a monitor map, `Ctrl+Alt+1…9`/`0`, or two-finger swipes.<br>**Phone:** trackpad and direct-touch modes, a keyboard that handles IME and swipe typing, and an extra-keys bar.<br>**Also:** audio, clipboard and file drop, blanking the PC's screen and blocking its local input, Ctrl+Alt+Del, lock screen and UAC prompts, attaching to RDP sessions, automatic reconnect.<br>**Mobile data:** video and audio can move to a WebRTC data channel that drops late frames instead of stalling. |
-| **Terminal** | Tabs with PowerShell, cmd, WSL, bash and other shells, as you or elevated. Search, copy/paste, and extra keys for phones. |
+| **Terminal** | Tabs with PowerShell, cmd, WSL, bash and other shells, as you or elevated. Split panes, search, copy on select, pinch to zoom, clickable paths that open in Files or the Editor, and extra keys for phones. |
 | **Files** | Browse, upload (resumable), download (folders as zip), copy/move in the background, Recycle Bin, thumbnails and previews, and favorites.<br>Windows `.lnk`/`.url` shortcuts and symlinks are followed. |
-| **Editor** | CodeMirror with syntax highlighting for 100+ languages. It keeps the file's encoding and line endings, warns about conflicts with a diff view, and can save as admin. |
-| **Tasks** | Processes (list or tree), performance graphs, services, startup apps and signed-in users. |
+| **Editor** | CodeMirror with syntax highlighting for 100+ languages. It keeps the file's encoding and line endings, warns about conflicts with a diff view, and can save as admin. Unsaved changes survive a reload or a dropped connection. |
+| **Tasks** | Processes (list or tree), performance graphs, services with their dependencies, startup apps and signed-in users. |
 | **App Builder** | Build your own buttons. Each one is a list of steps: commands, launching programs, keys and mouse, waits, services, power, media, HTTP calls, notifications or another app.<br>Apps can ask for inputs and run on a schedule, at logon/lock/unlock, or from a webhook. |
-| **Settings** | PC name and colour, passkeys, password and TOTP, sign-in sessions, desktop defaults, Tailscale Serve, updates and the audit log. |
+| **Settings** | PC name and colour, passkeys, password and TOTP, sign-in sessions, desktop defaults, Tailscale Serve, updates, the audit log, and backup/restore of settings and apps. |
+
+**Getting around:**
+- **`Ctrl/⌘+K`:** jump to any app, path, terminal session or recent file.
+- **Home:** lists recent files, folders, sessions and apps.
+- **Switching apps:** each app reopens where you left it.
+- **Phone:** a bottom dock holds your recent apps and a switcher, which also lists live terminal and desktop sessions.
+- **Wide screens:** two apps can sit side by side, for example Files beside the Editor, where opening a file in Files shows it in the Editor.
 
 ## Install
 

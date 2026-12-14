@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Snippet, Component } from 'svelte';
-  import { House } from '@lucide/svelte';
-  import { go } from '../lib/state.svelte';
+  import { House, X } from '@lucide/svelte';
+  import { pane } from '../lib/pane.svelte';
+
+  const P = pane();
+  const { go } = P;
 
   let {
     title,
@@ -14,7 +17,11 @@
 </script>
 
 <header class="bar" class:compact>
-  <button class="btn ghost icon home" aria-label="Home" title="Home" onclick={() => go('')}><House size={19} /></button>
+  {#if P.side}
+    <button class="btn ghost icon home" aria-label="Close side by side" title="Close side by side" onclick={() => go('')}><X size={19} /></button>
+  {:else}
+    <button class="btn ghost icon home" aria-label="Home" title="Home" onclick={() => go('')}><House size={19} /></button>
+  {/if}
   {#if left}{@render left()}{:else}
     <div class="title row">
       {#if Icon}<span class="ic" style="background:{color}"><Icon size={15} /></span>{/if}

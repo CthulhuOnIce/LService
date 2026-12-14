@@ -1,8 +1,12 @@
 <script lang="ts">
   import { qs, fmtBytes, fmtTime } from '../../lib/api';
-  import { go } from '../../lib/state.svelte';
+  import { pane } from '../../lib/pane.svelte';
+  import { portal } from '../../lib/portal';
   import { isImage, isVideo, isAudio, isPdf, isText, type Entry } from './fileutil';
   import { X, Download, ChevronLeft, ChevronRight, FileCode, ExternalLink } from '@lucide/svelte';
+
+  const P = pane();
+  const { go } = P;
 
   let { entry, siblings = [], elevated = false, onclose, onopenpc }: { entry: Entry; siblings?: Entry[]; elevated?: boolean; onclose: () => void; onopenpc: (e: Entry) => void } = $props();
   // svelte-ignore state_referenced_locally
@@ -25,7 +29,7 @@
 </script>
 
 <svelte:window onkeydown={key} />
-<div class="pv" role="dialog" aria-label={cur.name}>
+<div class="pv" use:portal role="dialog" aria-label={cur.name}>
   <header class="row">
     <div class="grow ellipsis"><b>{cur.name}</b> <span class="dim">· {fmtBytes(cur.size)} · {fmtTime(cur.mtime)}</span></div>
     {#if isText(cur.ext)}<button class="btn ghost icon" title="Edit" aria-label="Edit" onclick={() => go('editor', [], { path: cur.path })}><FileCode size={18} /></button>{/if}

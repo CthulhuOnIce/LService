@@ -7,13 +7,17 @@
   import StepCard from './StepCard.svelte';
   import { stepTypes, inputKinds, cronPresets, clean } from './steps';
   import { get, post, put, del, fmtTime, fmtAgo } from '../../lib/api';
-  import { go, toast, toastError, narrow } from '../../lib/state.svelte';
+  import { toast, toastError } from '../../lib/state.svelte';
+  import { pane } from '../../lib/pane.svelte';
   import { confirmDialog } from '../../lib/dialog.svelte';
   import { openMenu } from '../../lib/menu.svelte';
   import { runApp, runner } from '../../lib/runner.svelte';
   import { icons } from '../../lib/icons';
   import { comp, createState, languageByName, EditorView } from '../editor/cm';
   import { Save, Play, Plus, Trash2, Code, LayoutList, Copy, RefreshCw, TriangleAlert, CircleCheck, X, ArrowUp, ArrowDown, ArrowLeft } from '@lucide/svelte';
+
+  const P = pane();
+  const { go } = P;
 
   let { id = '', template = '' }: { id?: string; template?: string } = $props();
 
@@ -757,7 +761,7 @@
     border-color: var(--accent);
     color: var(--accent);
   }
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .lbl:is(.seg *, .btn *) {
       display: none;
     }

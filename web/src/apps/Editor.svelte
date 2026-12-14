@@ -3,7 +3,8 @@
   import AppBar from '../components/AppBar.svelte';
   import Modal from '../components/Modal.svelte';
   import { get, post, req, qs, fmtBytes, ApiError } from '../lib/api';
-  import { route, go, replaceRoute, toast, toastError, isTouch, narrow, app } from '../lib/state.svelte';
+  import { toast, toastError, isTouch, app } from '../lib/state.svelte';
+  import { pane } from '../lib/pane.svelte';
   import { openMenu } from '../lib/menu.svelte';
   import { confirmDialog, promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
@@ -15,6 +16,9 @@
   import { getDraft, putDraft, deleteDraft, debounced } from './editor/drafts';
   import { remember, splitPath } from '../lib/recent.svelte';
   import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock } from '@lucide/svelte';
+
+  const P = pane();
+  const { route, go, replaceRoute } = P;
 
   interface Tab {
     id: number;
@@ -507,7 +511,7 @@
   <AppBar title={active ? active.name : meta.name} icon={meta.icon} color={meta.color}>
     {#if active?.elevated}<span class="badge danger row" title="Saving as SYSTEM/root"><ShieldAlert size={13} /> Admin</span>{/if}
     {#if active}
-      {#if !narrow.v}
+      {#if !P.narrow}
         <button class="btn ghost icon" aria-label="Undo" title="Undo (Ctrl+Z)" onclick={run(undo)}><Undo2 size={18} /></button>
         <button class="btn ghost icon" aria-label="Redo" title="Redo (Ctrl+Y)" onclick={run(redo)}><Redo2 size={18} /></button>
       {/if}
@@ -584,7 +588,7 @@
     <footer class="status">
       <button onclick={run(gotoLine)} title="Go to line">Ln {cursor.line}, Col {cursor.col}{cursor.sel ? ` (${cursor.sel} sel)` : ''}</button>
       <span class="grow"></span>
-      {#if !narrow.v}<span class="dim">{cursor.lines} lines · {fmtBytes(active.size)}</span>{/if}
+      {#if !P.narrow}<span class="dim">{cursor.lines} lines · {fmtBytes(active.size)}</span>{/if}
       <button onclick={() => setPrefs({ tabSize: prefs.tabSize === 2 ? 4 : prefs.tabSize === 4 ? 8 : 2 })} title="Indent size">Spaces: {prefs.tabSize}</button>
       <button onclick={encMenu} title="Encoding">{encLabel(active)}{active.bom && active.encoding === 'utf-8' ? ' BOM' : ''}</button>
       <button onclick={() => active && ((active.eol = active.eol === 'crlf' ? 'lf' : 'crlf'), (active.dirty = true))} title="Line endings (click to switch)">{eolLabel(active.eol)}</button>
@@ -771,7 +775,7 @@
   .badge.row {
     gap: 4px;
   }
-  @media (max-width: 720px) {
+  @container pane (max-width: 720px) {
     .lbl {
       display: none;
     }
