@@ -938,7 +938,13 @@ fn input_thread(target: Target, rx: mpsc::Receiver<InputCmd>, desk: std::sync::W
                 InputCmd::Msg(vid, m, r) => {
                     let st = pressed.entry(vid).or_default();
                     match m {
-                        ClientMsg::Move { x, y } => i.move_abs(r.x + x.round() as i32, r.y + y.round() as i32)?,
+                        ClientMsg::Move { x, y, g } => {
+                            if g {
+                                i.move_abs(x.round() as i32, y.round() as i32)?
+                            } else {
+                                i.move_abs(r.x + x.round() as i32, r.y + y.round() as i32)?
+                            }
+                        }
                         ClientMsg::MoveRel { dx, dy } => i.move_rel(dx.round() as i32, dy.round() as i32)?,
                         ClientMsg::Button { b, d } => {
                             if let Some(btn) = Button::from_index(b) {

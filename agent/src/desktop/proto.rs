@@ -46,7 +46,13 @@ impl Codec {
 pub enum ClientMsg {
     /// Absolute pointer move, display-local pixels of the current view.
     #[serde(rename = "m")]
-    Move { x: f64, y: f64 },
+    Move {
+        x: f64,
+        y: f64,
+        /// Coordinates are global (virtual desktop) instead of relative to the viewed display.
+        #[serde(default)]
+        g: bool,
+    },
     /// Relative pointer move (trackpad mode, pointer lock).
     #[serde(rename = "mr")]
     MoveRel { dx: f64, dy: f64 },
