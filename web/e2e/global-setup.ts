@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-export const PASSWORD = 'e2e-password-1234';
+import { PASSWORD } from './env';
 
 async function waitHealthy(url: string) {
   for (let i = 0; i < 120; i++) {

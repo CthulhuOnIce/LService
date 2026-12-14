@@ -19,6 +19,8 @@ pub fn routes() -> Router<Shared> {
         .route("/api/system/summary", get(summary))
         .route("/api/caps", get(|| async { Json(crate::platform::caps()) }))
         .route("/api/settings", get(get_settings).put(put_settings))
+        .route("/api/settings/backup", get(backup))
+        .route("/api/settings/restore", post(restore))
         .route("/api/audit", get(audit))
         .route("/api/events", get(events_ws))
         .route("/api/tailscale", get(ts_status))
@@ -74,15 +76,7 @@ async fn put_settings(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, 
     if sensitive_changed && !ctx.stepped_up() {
         return Err(stepup());
     }
-    if new.pc_name.trim().is_empty() {
-        return Err(bad("PC name cannot be empty"));
-    }
-    if !new.accent.starts_with('#') || !(new.accent.len() == 4 || new.accent.len() == 7) {
-        return Err(bad("accent must be a #rgb or #rrggbb colour"));
-    }
-    if !["verify", "trust", "ignore"].contains(&new.tailscale.identity_headers.as_str()) {
-        return Err(bad("tailscale.identity_headers must be verify, trust or ignore"));
-    }
+    check_config(&new).map_err(bad)?;
     let restart_needed = {
         let cur = st.config.read();
         cur.bind != new.bind || cur.port != new.port || cur.tls.cert != new.tls.cert || cur.tls.key != new.tls.key
@@ -92,6 +86,92 @@ async fn put_settings(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, 
     st.db.audit(&ctx.ip, "settings", if sensitive_changed { "security-relevant settings changed" } else { "settings changed" });
     st.events.emit("settings", json!({}));
     Ok(Json(json!({ "ok": true, "restart_needed": restart_needed })))
+}
+
+fn check_config(c: &crate::config::Config) -> Result<(), &'static str> {
+    if c.pc_name.trim().is_empty() {
+        return Err("PC name cannot be empty");
+    }
+    if !c.accent.starts_with('#') || !(c.accent.len() == 4 || c.accent.len() == 7) {
+        return Err("accent must be a #rgb or #rrggbb colour");
+    }
+    if !["verify", "trust", "ignore"].contains(&c.tailscale.identity_headers.as_str()) {
+        return Err("tailscale.identity_headers must be verify, trust or ignore");
+    }
+    Ok(())
+}
+
+/// Settings and your apps as one JSON file. Sign-in data (password, passkeys, TOTP, sessions)
+/// stays out of it, so a backup can't be used to sign in.
+async fn backup(State(st): State<Shared>, Extension(ctx): Extension<Ctx>) -> Response {
+    let cfg = st.config.read().clone();
+    let body = json!({
+        "lservice_backup": 1,
+        "version": env!("CARGO_PKG_VERSION"),
+        "created": chrono::Utc::now().to_rfc3339(),
+        "pc_name": cfg.pc_name,
+        "config": cfg,
+        "apps": st.actions.export_all(),
+    });
+    st.db.audit(&ctx.ip, "backup", "settings and apps exported");
+    let name: String = cfg.pc_name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    axum::response::IntoResponse::into_response((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
+            (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"lservice-{name}-{date}.json\"")),
+        ],
+        serde_json::to_string_pretty(&body).unwrap_or_default(),
+    ))
+}
+
+#[derive(Deserialize)]
+struct RestoreBody {
+    lservice_backup: u32,
+    #[serde(default)]
+    config: Option<crate::config::Config>,
+    #[serde(default)]
+    apps: std::collections::BTreeMap<String, String>,
+    /// Restore the network settings too (bind address, port, TLS). Off by default, because a
+    /// backup from another PC could make this one unreachable.
+    #[serde(default)]
+    network: bool,
+}
+
+/// Restores settings and apps from a backup. Apps with the same id are replaced; others stay.
+async fn restore(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, Json(b): Json<RestoreBody>) -> ApiResult<Json<Value>> {
+    if !ctx.stepped_up() {
+        return Err(stepup());
+    }
+    if b.lservice_backup != 1 {
+        return Err(bad("this backup was made by a newer LService"));
+    }
+    // validate everything before changing anything
+    let mut apps = Vec::new();
+    for (id, yaml) in &b.apps {
+        apps.push((crate::actions::Actions::check_import(id, yaml).map_err(bad)?, yaml));
+    }
+    let mut restart_needed = false;
+    if let Some(mut c) = b.config {
+        check_config(&c).map_err(bad)?;
+        let cur = st.config.read().clone();
+        if b.network {
+            restart_needed = cur.bind != c.bind || cur.port != c.port || cur.tls.cert != c.tls.cert || cur.tls.key != c.tls.key;
+        } else {
+            c.bind = cur.bind;
+            c.port = cur.port;
+            c.tls = cur.tls;
+        }
+        *st.config.write() = c;
+        st.save_config()?;
+    }
+    for (d, yaml) in &apps {
+        st.actions.save(d, Some(yaml))?;
+    }
+    st.db.audit(&ctx.ip, "restore", &format!("settings restored, {} apps", apps.len()));
+    st.events.emit("settings", json!({}));
+    st.events.emit("apps", json!({}));
+    Ok(Json(json!({ "ok": true, "apps": apps.len(), "restart_needed": restart_needed })))
 }
 
 #[derive(Deserialize)]

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { api, env, watchErrors } from './env';
+import { api, env, watchErrors, PASSWORD } from './env';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -147,3 +147,23 @@ test('settings saves the PC name', async ({ page }) => {
   await page.reload();
   await expect(page).toHaveTitle(/E2E PC/);
 });
+
+test('settings backup restores settings and apps', async ({ page }) => {
+  await page.goto('/');
+  const before = (await api(page, 'GET', '/api/settings')).json;
+  const app = await api(page, 'POST', '/api/apps', { yaml: 'name: Backed up\nsteps:\n  - type: wait\n    ms: 1\n' });
+  expect(app.status).toBeLessThan(300);
+  const backup = (await api(page, 'GET', '/api/settings/backup')).json;
+  expect(backup.lservice_backup).toBe(1);
+  expect(Object.keys(backup.apps)).toContain(app.json.id);
+  expect(JSON.stringify(backup)).not.toContain('e2e-password');
+  // change things, then restore
+  await api(page, 'PUT', '/api/settings', { ...before, pc_name: 'Changed name' });
+  await api(page, 'DELETE', `/api/apps/${app.json.id}`);
+  expect((await api(page, 'POST', '/api/auth/stepup', { password: PASSWORD })).status).toBe(200);
+  const r = await api(page, 'POST', '/api/settings/restore', backup);
+  expect(r.status, JSON.stringify(r.json)).toBe(200);
+  expect((await api(page, 'GET', '/api/settings')).json.pc_name).toBe(before.pc_name);
+  expect((await api(page, 'GET', `/api/apps/${app.json.id}`)).status).toBe(200);
+});
+

@@ -7,7 +7,7 @@
   import { app, route, replaceRoute, toast, toastError, setTheme, applyAccent, refreshStatus, refreshSummary, narrow } from '../lib/state.svelte';
   import { confirmDialog, promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
-  import { Settings2, Shield, Monitor, SquareTerminal, Globe, Download, ScrollText, Info, KeyRound, Fingerprint, Smartphone, Trash2, LogOut, Plus, Check, ChevronLeft, RefreshCw, Copy, ExternalLink } from '@lucide/svelte';
+  import { Settings2, Shield, Monitor, SquareTerminal, Globe, Download, ScrollText, Info, KeyRound, Fingerprint, Smartphone, Trash2, LogOut, Plus, Check, ChevronLeft, RefreshCw, Copy, ExternalLink, Upload } from '@lucide/svelte';
 
   const meta = builtinApps.find((a) => a.id === 'settings')!;
   const SECTIONS = [
@@ -64,6 +64,31 @@
   let totp = $state<{ secret: string; url: string; qr_png_base64: string } | null>(null);
   let totpCode = $state('');
   let pw = $state({ a: '', b: '' });
+
+  // ---------- backup ----------
+  let restoreInput = $state<HTMLInputElement | null>(null);
+  async function restoreFrom(f: File | undefined) {
+    if (!f) return;
+    try {
+      const b = JSON.parse(await f.text());
+      if (!b || b.lservice_backup !== 1) throw new Error("This isn't an LService backup file.");
+      const n = Object.keys(b.apps ?? {}).length;
+      const ok = await confirmDialog(
+        'Restore this backup?',
+        `Settings from “${b.pc_name ?? 'unknown PC'}” (${b.created ? fmtTime(Date.parse(b.created) / 1000) : 'unknown date'}) replace the current ones, and ${n} app${n === 1 ? '' : 's'} are added or replaced. Network settings and sign-in methods stay as they are.`,
+        { ok: 'Restore' },
+      );
+      if (!ok) return;
+      const r = await post('/api/settings/restore', { ...b, network: false });
+      toast('ok', 'Backup restored', `${r.apps} app${r.apps === 1 ? '' : 's'}`);
+      await loadCfg();
+      await refreshSummary();
+    } catch (e) {
+      toastError(e, "Couldn't restore the backup");
+    } finally {
+      if (restoreInput) restoreInput.value = '';
+    }
+  }
 
   async function loadSecurity() {
     try {
@@ -504,6 +529,15 @@
               <dt>Video encoders</dt><dd>{app.summary?.caps?.hw_encoders?.length ? `Hardware: ${app.summary.caps.hw_encoders.map((c) => c.toUpperCase()).join(', ')} · software H.264, JPEG` : 'Software H.264, JPEG'}</dd>
             </dl>
             <p class="small dim">LService is free software under the GNU AGPL v3. Your apps live as YAML files in the data folder’s <code>apps</code> directory.</p>
+          </div>
+          <h3>Backup</h3>
+          <div class="card group">
+            <p class="small">One file with your settings and apps, to keep or to set up another PC the same way. Passwords, passkeys and sign-ins are not included.</p>
+            <div class="row">
+              <a class="btn" href="/api/settings/backup" download><Download size={16} /> Download backup</a>
+              <button class="btn" onclick={() => restoreInput?.click()}><Upload size={16} /> Restore…</button>
+              <input type="file" accept="application/json,.json" hidden bind:this={restoreInput} onchange={(e) => restoreFrom((e.currentTarget as HTMLInputElement).files?.[0])} />
+            </div>
           </div>
         {/if}
       </main>

@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
+export const PASSWORD = 'e2e-password-1234';
+
 export const env = (): { data: string; work: string } => JSON.parse(readFileSync(resolve(HERE, '.env.json'), 'utf8'));
 
 /** Collect page errors so a test can assert the UI stayed healthy. */

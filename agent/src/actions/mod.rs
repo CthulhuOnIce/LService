@@ -193,6 +193,23 @@ impl Actions {
         Ok(())
     }
 
+    /// Every app's YAML as written on disk, by id (for backups).
+    pub fn export_all(&self) -> std::collections::BTreeMap<String, String> {
+        self.rescan(true);
+        self.apps.lock().iter().filter_map(|(id, l)| std::fs::read_to_string(&l.file).ok().map(|y| (id.clone(), y))).collect()
+    }
+
+    /// Parses and validates an app for import under the given id.
+    pub fn check_import(id: &str, yaml: &str) -> Result<AppDef, String> {
+        if id.is_empty() || model::slug(id) != id {
+            return Err(format!("invalid app id {id:?}"));
+        }
+        let mut d: AppDef = serde_yaml::from_str(yaml).map_err(|e| format!("{id}: {e}"))?;
+        d.id = id.to_string();
+        d.validate().map_err(|e| format!("{id}: {e}"))?;
+        Ok(d)
+    }
+
     pub fn delete(&self, id: &str) -> anyhow::Result<()> {
         let p = self.apps.lock().get(id).map(|l| l.file.clone()).unwrap_or_else(|| self.path_for(id));
         std::fs::remove_file(p)?;
@@ -931,6 +948,15 @@ fn _ra(_: RunAs) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn import_checks_ids() {
+        let y = "name: X\nsteps:\n  - type: wait\n    ms: 1\n";
+        assert!(Actions::check_import("good-id", y).is_ok());
+        for bad in ["../evil", "a/b", "", "Caps", "x.yaml"] {
+            assert!(Actions::check_import(bad, y).is_err(), "{bad}");
+        }
+        assert!(Actions::check_import("ok", "steps: [").is_err());
+    }
     #[test]
     fn templating_and_env() {
         let mut i = BTreeMap::new();

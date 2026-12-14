@@ -39,7 +39,7 @@ Settings → Audit log records the following, with the source IP and time:
 - file changes;
 - service, power and session actions;
 - app edits and runs;
-- settings changes.
+- settings changes, backups and restores.
 
 ## Recovery
 
