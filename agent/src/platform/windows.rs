@@ -1387,7 +1387,7 @@ mod startup {
             let Ok(k) = l.root.open_subkey(l.key) else { continue };
             for (name, val) in k.enum_values().flatten() {
                 let cmd = match val.vtype {
-                    REG_SZ | REG_EXPAND_SZ => String::from_utf16_lossy(&val.bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).trim_end_matches('\0').to_string(),
+                    REG_SZ | REG_EXPAND_SZ => String::from_utf16_lossy(&val.bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()).trim_end_matches('\0').to_string(),
                     _ => continue,
                 };
                 out.push(crate::sysmon::StartupApp { id: format!("{}|{}", l.prefix, name), enabled: approved(&l.root, l.approved, &name), name, command: cmd, location: l.label.into() });
@@ -1580,6 +1580,9 @@ pub fn service_cmd(cmd: crate::ServiceCmd, data_dir: PathBuf) -> anyhow::Result<
             if !netsh(&["advfirewall", "firewall", "add", "rule", &format!("name={FIREWALL_RULE}"), "dir=in", "action=allow", &prog, "protocol=TCP", "remoteip=100.64.0.0/10,fd7a:115c:a1e0::/48", "profile=any"]) {
                 eprintln!("warning: could not add the firewall rule; allow {} on your Tailscale network manually", exe.display());
             }
+            // WebRTC media (remote desktop over lossy links) arrives as UDP on the tailnet
+            netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={FIREWALL_RULE} UDP")]);
+            netsh(&["advfirewall", "firewall", "add", "rule", &format!("name={FIREWALL_RULE} UDP"), "dir=in", "action=allow", &prog, "protocol=UDP", "remoteip=100.64.0.0/10,fd7a:115c:a1e0::/48", "profile=any"]);
             s.start::<&str>(&[])?;
             println!("LService installed and started. Data: {}", data_dir.display());
             match crate::setup::gather(data_dir.clone(), true) {
@@ -1592,6 +1595,7 @@ pub fn service_cmd(cmd: crate::ServiceCmd, data_dir: PathBuf) -> anyhow::Result<
             stop(&s);
             s.delete()?;
             netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={FIREWALL_RULE}")]);
+            netsh(&["advfirewall", "firewall", "delete", "rule", &format!("name={FIREWALL_RULE} UDP")]);
             println!("LService removed. Your data stays in {}", data_dir.display());
         }
         ServiceCmd::Start => {

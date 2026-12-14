@@ -101,6 +101,27 @@ test('remote desktop streams the synthetic screen and switches displays', async 
   expect(errors).toEqual([]);
 });
 
+test('remote desktop moves its media to WebRTC when set to', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  const before = (await api(page, 'GET', '/api/settings')).json;
+  const set = (transport: string) => api(page, 'PUT', '/api/settings', { ...before, desktop: { ...before.desktop, transport } });
+  expect((await set('webrtc')).status).toBeLessThan(300);
+  try {
+    await page.goto('/#/desktop');
+    const screen = page.locator('.screen');
+    await expect(screen).toHaveAttribute('data-transport', 'webrtc', { timeout: 15_000 });
+    // the synthetic screen is animated: frames keep arriving over the data channel
+    const snap = () => page.locator('.screen canvas').first().evaluate((c: HTMLCanvasElement) => c.toDataURL('image/png').length + ':' + c.toDataURL('image/jpeg', 0.5).slice(-64));
+    const a = await snap();
+    await expect.poll(snap, { timeout: 10_000 }).not.toBe(a);
+    await expect(screen).toHaveAttribute('data-transport', 'webrtc');
+  } finally {
+    await set(before.desktop.transport);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('settings saves the PC name', async ({ page }) => {
   await page.goto('/#/settings/general');
   const before = await api(page, 'GET', '/api/settings');

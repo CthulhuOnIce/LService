@@ -7,6 +7,7 @@
   import { uploadFile, joinPath, filesFromDrop } from '../../lib/upload.svelte';
   import Modal from '../../components/Modal.svelte';
   import { Renderer, decodableCodecs } from './video';
+  import { RtcMedia, rtcSupported, lossyNetwork } from './rtc';
   import { AudioPlayer } from './audio';
   import { InputController, type InputMode } from './input';
   import { KeyboardController } from './keyboard';
@@ -89,6 +90,13 @@
   let vvh = $state(0);
 
   let ws: WebSocket | null = null;
+  let rtc: RtcMedia | null = null;
+  let rtcTried = false;
+  let rtcTimer: number | null = null;
+  let slowStats = 0;
+  let serverTransport = 'auto';
+  let rtcAvailable = false;
+  let transport = $state<'ws' | 'webrtc'>('ws');
   let renderer: Renderer | null = null;
   let audio: AudioPlayer | null = null;
   let input: InputController;
@@ -132,6 +140,7 @@
     s.onclose = () => {
       if (ws !== s) return;
       ws = null;
+      closeRtc();
       input?.releaseAll();
       if (closedByUs) return;
       if (status !== 'error') status = 'reconnecting';
@@ -143,8 +152,39 @@
     };
   }
 
+  // ---------------- WebRTC media transport ----------------
+  function maybeRtc(slow = false) {
+    if (rtc || rtcTried || !rtcAvailable || !rtcSupported() || serverTransport === 'ws') return;
+    if (serverTransport === 'webrtc' || slow || lossyNetwork()) startRtc();
+  }
+
+  function startRtc() {
+    rtcTried = true;
+    const r = new RtcMedia({ signal: send, message: onBinary });
+    rtc = r;
+    r.start().catch((e) => {
+      console.warn('webrtc', e);
+      closeRtc();
+    });
+    rtcTimer = window.setTimeout(() => {
+      if (rtc === r && !r.up) {
+        send({ t: 'rtc_close' });
+        closeRtc();
+      }
+    }, 8000);
+  }
+
+  function closeRtc() {
+    if (rtcTimer) clearTimeout(rtcTimer);
+    rtcTimer = null;
+    rtc?.close();
+    rtc = null;
+    transport = 'ws';
+  }
+
   function disconnect() {
     closedByUs = true;
+    closeRtc();
     if (retryTimer) clearTimeout(retryTimer);
     ws?.close();
     ws = null;
@@ -155,6 +195,32 @@
       case 'hello':
         status = 'live';
         errorMsg = '';
+        // a new connection numbers its frames from the start again
+        renderer?.reset();
+        serverTransport = m.transport ?? 'auto';
+        rtcAvailable = !!m.caps?.webrtc;
+        closeRtc();
+        rtcTried = false;
+        slowStats = 0;
+        maybeRtc();
+        break;
+      case 'rtc_answer':
+        rtc?.answer(m.sdp).catch((e) => {
+          console.warn('webrtc', e);
+          send({ t: 'rtc_close' });
+          closeRtc();
+        });
+        break;
+      case 'rtc_up':
+        if (rtc) {
+          rtc.up = true;
+          transport = 'webrtc';
+          if (rtcTimer) clearTimeout(rtcTimer);
+        }
+        break;
+      case 'rtc_down':
+        if (rtc?.up) toast('info', 'Back on the WebSocket connection', m.reason, undefined, 2500);
+        closeRtc();
         break;
       case 'switched':
         status = 'live';
@@ -171,6 +237,11 @@
         break;
       case 'stats':
         stats = m;
+        // automatic transport: move media to WebRTC when the socket keeps lagging
+        if (serverTransport === 'auto' && transport === 'ws') {
+          slowStats = m.rtt > 250 ? slowStats + 1 : 0;
+          if (slowStats >= 3) maybeRtc(true);
+        }
         codec = m.codec ?? codec;
         break;
       case 'secure':
@@ -760,6 +831,7 @@
   <!-- screen -->
   <div
     class="screen"
+    data-transport={transport}
     bind:this={container}
     style="cursor:{cssCursor}"
     role="application"
@@ -815,7 +887,7 @@
     {/if}
     {#if prefs.stats && stats}
       <div class="stats mono">
-        {stats.fps} fps · {stats.kbps} kbps · {stats.rtt} ms<br />
+        {stats.fps} fps · {stats.kbps} kbps · {stats.rtt} ms · {transport === 'webrtc' ? 'WebRTC' : 'WebSocket'}<br />
         {stats.codec} · {stats.encoder} · {stats.enc_ms} ms enc · {Math.round(region.width)}×{Math.round(region.height)}{zoom > 1 ? ` · ${zoom.toFixed(1)}×` : ''}
       </div>
     {/if}

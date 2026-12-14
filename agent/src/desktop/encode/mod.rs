@@ -90,7 +90,7 @@ pub fn supported_codecs() -> Vec<Codec> {
 pub fn refine_webp(f: &Frame) -> anyhow::Result<Vec<u8>> {
     let mut rgb = Vec::with_capacity(f.width as usize * f.height as usize * 3);
     for y in 0..f.height {
-        for px in f.row(y).chunks_exact(4) {
+        for px in f.row(y).as_chunks::<4>().0 {
             rgb.extend_from_slice(&[px[2], px[1], px[0]]);
         }
     }

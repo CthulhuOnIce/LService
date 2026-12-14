@@ -6,7 +6,8 @@ LService gives full control of a PC to whoever signs in, so the design assumes t
 
 | Threat | Mitigation |
 |---|---|
-| Someone on the internet | The server listens on `127.0.0.1` by default. The only way in is `tailscale serve` (HTTPS) from your tailnet. On Windows the firewall rule also only admits Tailscale address ranges if you bind elsewhere. |
+| Someone on the internet | The server listens on `127.0.0.1` by default. The only way in is `tailscale serve` (HTTPS) from your tailnet. On Windows the firewall rules also only admit Tailscale address ranges if you bind elsewhere. |
+| Hijacking the WebRTC media channel | The offer and answer travel over the authenticated WebSocket, so DTLS only accepts the browser that is signed in. When LService listens on loopback (the default) it only offers Tailscale and loopback addresses as ICE candidates. The channel carries only video and audio; input stays on the WebSocket. |
 | Another person or device on your tailnet | **Claiming:** a one-time claim code shown only on the PC (admin-only on Windows) is needed to claim it.<br>**After claiming:** every request needs your session. Tailscale identity sign-in only works for the login that claimed the PC, and only when the identity header comes from `tailscaled` itself: LService checks the process at the other end of the loopback connection. |
 | A stolen phone with an open session | **Re-checks:** dangerous actions need a step-up (passkey or password) that lasts 5 minutes.<br>**Revoking:** Settings → Security lists sessions and can revoke them.<br>**Expiry:** sessions expire after 30 days idle. |
 | Password guessing | Argon2id hashes. Each source IP is limited to 8 failures per 15 minutes. Optional TOTP. Passkeys are preferred. |

@@ -10,7 +10,7 @@ Open the PC's tailnet address on your phone or laptop, install it as an app name
 
 | App | What it does |
 |---|---|
-| **Desktop** | Live screen with H.264, HEVC or AV1 (hardware encoders where available) or JPEG.<br>**Monitors:** switch with a monitor map, `Ctrl+Alt+1…9`/`0`, or two-finger swipes.<br>**Phone:** trackpad and direct-touch modes, a keyboard that handles IME and swipe typing, and an extra-keys bar.<br>**Also:** audio, clipboard and file drop, blanking the PC's screen and blocking its local input, Ctrl+Alt+Del, lock screen and UAC prompts, attaching to RDP sessions, automatic reconnect. |
+| **Desktop** | Live screen with H.264, HEVC or AV1 (hardware encoders where available) or JPEG.<br>**Monitors:** switch with a monitor map, `Ctrl+Alt+1…9`/`0`, or two-finger swipes.<br>**Phone:** trackpad and direct-touch modes, a keyboard that handles IME and swipe typing, and an extra-keys bar.<br>**Also:** audio, clipboard and file drop, blanking the PC's screen and blocking its local input, Ctrl+Alt+Del, lock screen and UAC prompts, attaching to RDP sessions, automatic reconnect.<br>**Mobile data:** video and audio can move to a WebRTC data channel that drops late frames instead of stalling. |
 | **Terminal** | Tabs with PowerShell, cmd, WSL, bash and other shells, as you or elevated. Search, copy/paste, and extra keys for phones. |
 | **Files** | Browse, upload (resumable), download (folders as zip), copy/move in the background, Recycle Bin, thumbnails and previews, and favorites.<br>Windows `.lnk`/`.url` shortcuts and symlinks are followed. |
 | **Editor** | CodeMirror with syntax highlighting for 100+ languages. It keeps the file's encoding and line endings, warns about conflicts with a diff view, and can save as admin. |

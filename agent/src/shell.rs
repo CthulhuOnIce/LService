@@ -59,7 +59,7 @@ pub fn detect_profiles(custom: &[crate::config::CustomProfile]) -> Vec<Profile> 
             crate::platform::hide_console_std(&mut c);
             if let Ok(o) = c.output() {
                 // wsl.exe prints UTF-16LE
-                let u16s: Vec<u16> = o.stdout.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let u16s: Vec<u16> = o.stdout.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
                 for d in String::from_utf16_lossy(&u16s).lines().map(|l| l.trim().trim_matches('\0')).filter(|l| !l.is_empty()) {
                     v.push(Profile { id: format!("wsl-{d}"), name: format!("WSL · {d}"), command: wsl.clone(), args: vec!["-d".into(), d.into()], icon: "linux".into() });
                 }

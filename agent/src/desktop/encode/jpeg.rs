@@ -22,7 +22,7 @@ impl VideoEncoder for JpegEncoder {
         self.rgb.clear();
         self.rgb.reserve(f.width as usize * f.height as usize * 3);
         for y in 0..f.height {
-            for px in f.row(y).chunks_exact(4) {
+            for px in f.row(y).as_chunks::<4>().0 {
                 self.rgb.extend_from_slice(&[px[2], px[1], px[0]]);
             }
         }

@@ -468,7 +468,7 @@ fn cursor_image(hc: HCURSOR) -> Option<CursorShape> {
         }
         let (mw, mh, mpx) = mask?;
         let (w, h, rgba) = if let Some((w, h, c)) = color {
-            let has_alpha = c.chunks_exact(4).any(|p| p[3] != 0);
+            let has_alpha = c.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
             let mut out = vec![0u8; (w * h * 4) as usize];
             for i in 0..(w * h) as usize {
                 let (b, g, r, a) = (c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]);

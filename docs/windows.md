@@ -39,11 +39,11 @@ The MSI (`installer/windows/lservice.wxs`, WiX v5) does the following:
   - registers the service and sets up recovery;
   - restricts the data folder;
   - enables software Ctrl+Alt+Del;
-  - adds a firewall rule that only accepts Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`);
+  - adds firewall rules (TCP, and UDP for WebRTC) that only accept Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`);
   - runs `tailscale serve`;
 - finally runs `lservice setup --dialog`, which shows the address and the claim code. It asks for elevation, because the code is stored in the admin-only data folder.
 
-Uninstalling stops and removes the service and the firewall rule, and keeps your data.
+Uninstalling stops and removes the service and the firewall rules, and keeps your data.
 
 ## What has been verified
 
@@ -77,6 +77,7 @@ Run on a Windows 10 or 11 PC with Tailscale signed in.
    - **Ctrl+Alt+Del:** the toolbar button opens the security screen.
    - **Privacy mode:** the PC's monitors go black and you still see the desktop remotely. Pressing Ctrl+Alt+Del at the PC ends it.
    - **Encoder:** Settings → About lists hardware encoders. With an NVIDIA, Intel or AMD GPU the stream stats show `mf:…`.
+   - **WebRTC:** set Settings → Desktop → Transport to WebRTC, open Desktop on a phone over mobile data, and turn on statistics: they end in `WebRTC`, and the picture keeps up.
    - **RDP:** connect with Remote Desktop from another PC. The session picker shows it, and Desktop can attach to it (GDI capture). **Bring to console** moves it to the monitor.
 5. **Files:**
    - Browse `C:\Users\<you>`. Opening `C:\Users\<other user>` is denied unless you choose elevated.
@@ -91,7 +92,7 @@ Run on a Windows 10 or 11 PC with Tailscale signed in.
    - "Power → lock" locks the PC.
    - "Notify (on PC)" shows a message box.
 8. **Updates:** after a newer signed release, Settings → Updates installs it and the service restarts on the new version.
-9. **Uninstall:** uninstall from Settings → Apps. The service and firewall rule are gone, and `%ProgramData%\LService` remains.
+9. **Uninstall:** uninstall from Settings → Apps. The service and firewall rules are gone, and `%ProgramData%\LService` remains.
 
 ## Troubleshooting
 

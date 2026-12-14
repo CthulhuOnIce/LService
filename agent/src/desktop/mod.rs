@@ -16,6 +16,7 @@ pub mod keymap;
 pub mod indicator;
 pub mod privacy;
 pub mod proto;
+pub mod rtc;
 pub mod sessions;
 
 use crate::api::{bad, ApiResult};
@@ -759,11 +760,51 @@ async fn viewer(st: Shared, ctx: Ctx, session: Option<String>, params: ViewerPar
     st.desktop.viewers.fetch_add(1, Ordering::Relaxed);
     st.db.audit(&ctx.ip, "desktop", &format!("viewer connected to session {}", session.as_deref().unwrap_or("default")));
     st.events.emit("desktop_viewers", json!({ "count": st.desktop.viewer_count() }));
-    let _ = socket.send(Message::Text(json!({ "t": "hello", "session": session, "caps": crate::platform::caps() }).to_string().into())).await;
+    let transport = st.config.read().desktop.transport.clone();
+    let _ = socket.send(Message::Text(json!({ "t": "hello", "session": session, "caps": crate::platform::caps(), "transport": transport }).to_string().into())).await;
+    // WebRTC media transport (see rtc.rs); the socket stays the control channel
+    let (rtc_tx, mut rtc_rx) = mpsc::channel::<rtc::Event>(8);
+    #[cfg(feature = "webrtc")]
+    let mut rtc: Option<rtc::Rtc> = None;
+    #[cfg(not(feature = "webrtc"))]
+    let _ = &rtc_tx;
     loop {
         tokio::select! {
+            e = rtc_rx.recv() => {
+                #[cfg(feature = "webrtc")]
+                match e {
+                    Some(rtc::Event::Up) => {
+                        if let Some(r) = rtc.as_mut() {
+                            r.up = true;
+                            backend.client_msg(vid, r#"{"t":"kf"}"#);
+                            let _ = socket.send(Message::Text(json!({ "t": "rtc_up" }).to_string().into())).await;
+                        }
+                    }
+                    Some(rtc::Event::Down(why)) => {
+                        if let Some(r) = rtc.take() {
+                            r.close().await;
+                            backend.client_msg(vid, r#"{"t":"kf"}"#);
+                            let _ = socket.send(Message::Text(json!({ "t": "rtc_down", "reason": why }).to_string().into())).await;
+                        }
+                    }
+                    None => {}
+                }
+                #[cfg(not(feature = "webrtc"))]
+                let _ = e;
+            }
             m = rx.recv() => match m {
-                Some(OutMsg::Bin(b)) => if socket.send(Message::Binary(b.into())).await.is_err() { break },
+                Some(OutMsg::Bin(b)) => {
+                    #[cfg(feature = "webrtc")]
+                    if matches!(b.first(), Some(&proto::T_VIDEO) | Some(&proto::T_AUDIO)) {
+                        if let Some(r) = rtc.as_mut().filter(|r| r.up) {
+                            if let Err(e) = r.send(&b).await {
+                                let _ = rtc_tx.send(rtc::Event::Down(e.to_string())).await;
+                            }
+                            continue;
+                        }
+                    }
+                    if socket.send(Message::Binary(b.into())).await.is_err() { break }
+                }
                 Some(OutMsg::Text(t)) => if socket.send(Message::Text(t.into())).await.is_err() { break },
                 Some(OutMsg::Close(reason)) => {
                     let _ = socket.send(Message::Text(json!({ "t": "closed", "reason": reason }).to_string().into())).await;
@@ -774,6 +815,13 @@ async fn viewer(st: Shared, ctx: Ctx, session: Option<String>, params: ViewerPar
             r = socket.recv() => match r {
                 Some(Ok(Message::Text(t))) => {
                     let t = t.as_str();
+                    if t.starts_with(r#"{"t":"rtc_"#) {
+                        let reply = rtc_message(t, &st, &rtc_tx, #[cfg(feature = "webrtc")] &mut rtc).await;
+                        if let Some(r) = reply {
+                            let _ = socket.send(Message::Text(r.to_string().into())).await;
+                        }
+                        continue;
+                    }
                     if t.contains("\"sas\"") && handle_sas_locally() {
                         #[cfg(windows)]
                         if let Err(e) = crate::platform::windows::send_sas() {
@@ -788,9 +836,56 @@ async fn viewer(st: Shared, ctx: Ctx, session: Option<String>, params: ViewerPar
             }
         }
     }
+    #[cfg(feature = "webrtc")]
+    if let Some(r) = rtc.take() {
+        r.close().await;
+    }
     backend.close_viewer(vid);
     st.desktop.viewers.fetch_sub(1, Ordering::Relaxed);
     st.events.emit("desktop_viewers", json!({ "count": st.desktop.viewer_count() }));
+}
+
+/// Handles the WebRTC signalling messages: `rtc_offer` (answered with `rtc_answer`) and
+/// `rtc_close`.
+async fn rtc_message(
+    text: &str,
+    st: &Shared,
+    events: &mpsc::Sender<rtc::Event>,
+    #[cfg(feature = "webrtc")] rtc: &mut Option<rtc::Rtc>,
+) -> Option<Value> {
+    let m: Value = serde_json::from_str(text).ok()?;
+    match m["t"].as_str()? {
+        #[cfg(feature = "webrtc")]
+        "rtc_offer" => {
+            if let Some(old) = rtc.take() {
+                old.close().await;
+            }
+            let sdp = m["sdp"].as_str()?.to_string();
+            let bind = st.config.read().bind.clone();
+            let tailnet_only = bind.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false) || bind == "localhost";
+            match rtc::Rtc::answer(sdp, tailnet_only, events.clone()).await {
+                Ok((r, answer)) => {
+                    *rtc = Some(r);
+                    Some(json!({ "t": "rtc_answer", "sdp": answer }))
+                }
+                Err(e) => {
+                    tracing::warn!("webrtc: {e}");
+                    Some(json!({ "t": "rtc_down", "reason": e.to_string() }))
+                }
+            }
+        }
+        #[cfg(feature = "webrtc")]
+        "rtc_close" => {
+            if let Some(r) = rtc.take() {
+                r.close().await;
+            }
+            None
+        }
+        _ => {
+            let _ = (st, events);
+            Some(json!({ "t": "rtc_down", "reason": "WebRTC isn't built into this LService" }))
+        }
+    }
 }
 
 /// Ctrl+Alt+Del must come from a service on Windows (SendSAS); elsewhere it is a key combo.

@@ -17,8 +17,14 @@ pub fn viewer_started() {
 
 /// A viewer that wanted the indicator disconnected.
 pub fn viewer_stopped() {
-    let prev = COUNT.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1))).unwrap_or(0);
-    if prev == 1 {
+    let mut n = COUNT.load(Ordering::SeqCst);
+    while n > 0 {
+        match COUNT.compare_exchange(n, n - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => break,
+            Err(cur) => n = cur,
+        }
+    }
+    if n == 1 {
         show(false);
     }
 }

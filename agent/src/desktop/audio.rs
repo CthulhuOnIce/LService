@@ -150,7 +150,7 @@ fn linux(stop: Arc<AtomicBool>, out: impl Fn(Vec<u8>) + Send + 'static) -> anyho
     let mut buf = vec![0u8; FRAME * CHANNELS * 2];
     while !stop.load(Ordering::Relaxed) {
         s.read(&mut buf).map_err(|e| anyhow::anyhow!("PulseAudio read: {e}"))?;
-        let samples: Vec<i16> = buf.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let samples: Vec<i16> = buf.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         packer.push(&samples, &out);
     }
     Ok(())

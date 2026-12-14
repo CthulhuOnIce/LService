@@ -30,6 +30,11 @@ export async function decodableCodecs(): Promise<string[]> {
   return out;
 }
 
+/** a < b for u32 sequence numbers that wrap around. */
+export function seqBefore(a: number, b: number): boolean {
+  return ((a - b) | 0) < 0;
+}
+
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private dec: VideoDecoder | null = null;
@@ -38,6 +43,9 @@ export class Renderer {
   private waitingKey = true;
   private jpegChain: Promise<void> = Promise.resolve();
   private lastSeq = 0;
+  /** Highest sequence number received; -1 until the first frame of a connection. */
+  private lastRecv = -1;
+  private keyAskedAt = 0;
   private pendingFrames = 0;
   width = 0;
   height = 0;
@@ -69,6 +77,15 @@ export class Renderer {
   }
 
   push(m: VideoMsg) {
+    // Over WebRTC frames can be lost (the channel gives up on late ones) and, while switching
+    // transports, arrive twice or late; the server numbers frames consecutively.
+    if (this.lastRecv >= 0 && seqBefore(m.seq, this.lastRecv + 1)) {
+      this.ev.ack(m.seq);
+      return;
+    }
+    const gap = this.lastRecv >= 0 && m.seq !== ((this.lastRecv + 1) >>> 0);
+    this.lastRecv = m.seq;
+    if (gap && !m.key && m.codec !== 'jpeg') this.waitingKey = true;
     if (m.codec === 'jpeg') {
       this.closeDecoder();
       const blob = new Blob([m.data as BlobPart], { type: 'image/jpeg' });
@@ -95,6 +112,10 @@ export class Renderer {
     }
     if (!this.dec || this.waitingKey || this.dec.state !== 'configured') {
       // can't decode deltas without a keyframe; ack so the server isn't stalled
+      if (this.waitingKey && performance.now() - this.keyAskedAt > 500) {
+        this.keyAskedAt = performance.now();
+        this.ev.needKeyframe();
+      }
       this.ev.ack(m.seq);
       return;
     }
@@ -166,9 +187,11 @@ export class Renderer {
     }
   }
 
+  /** Call when a new connection starts (sequence numbers restart). */
   reset() {
     this.closeDecoder();
     this.waitingKey = true;
+    this.lastRecv = -1;
   }
 
   dispose() {
