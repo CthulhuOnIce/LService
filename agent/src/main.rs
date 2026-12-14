@@ -106,7 +106,7 @@ pub enum ServiceCmd {
 
 fn init_logging(data: Option<&std::path::Path>) {
     use tracing_subscriber::{fmt, prelude::*, EnvFilter};
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,hyper=warn,webrtc=warn"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,hyper=warn,webrtc=warn,webrtc_ice=error,webrtc_dtls=error,webrtc_sctp=error,webrtc_data=error,webrtc_mdns=error,webrtc_srtp=error,webrtc_util=error"));
     let stdout = fmt::layer().with_target(false);
     let file = data.and_then(|d| {
         let p = d.join("logs");

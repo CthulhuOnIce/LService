@@ -195,6 +195,7 @@
       case 'hello':
         status = 'live';
         errorMsg = '';
+        keepAwake();
         // a new connection numbers its frames from the start again
         renderer?.reset();
         serverTransport = m.transport ?? 'auto';
@@ -700,11 +701,27 @@
     input.pointerDown(e);
   }
 
+  // keep the phone's screen on while looking at the PC (released by the browser when hidden)
+  let wakeLock: any = null;
+  async function keepAwake() {
+    try {
+      if (!document.hidden && !wakeLock && 'wakeLock' in navigator) {
+        wakeLock = await (navigator as any).wakeLock.request('screen');
+        wakeLock.addEventListener?.('release', () => (wakeLock = null));
+      }
+    } catch {
+      /* not allowed (battery saver, insecure context) */
+    }
+  }
+
   function onVisibility() {
     if (document.hidden) {
       input?.releaseAll();
       keyboard?.releaseAll();
-    } else send({ t: 'kf' });
+    } else {
+      send({ t: 'kf' });
+      keepAwake();
+    }
   }
 
   function onResize() {
@@ -775,6 +792,8 @@
   });
 
   onDestroy(() => {
+    wakeLock?.release?.().catch(() => {});
+    wakeLock = null;
     disconnect();
     renderer?.dispose();
     audio?.close();

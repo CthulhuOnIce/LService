@@ -70,6 +70,14 @@ export interface Route {
   query: URLSearchParams;
 }
 
+// Home-screen shortcuts of the installed app use plain paths (/desktop, /run/<id>); the
+// server answers them with the app shell, and they become the equivalent hash route here.
+(function pathToHash() {
+  const p = location.pathname.replace(/^\/+|\/+$/g, '');
+  if (!p || p.includes('.')) return;
+  history.replaceState(history.state, '', '/' + location.search + '#/' + p);
+})();
+
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
   const [p, q] = h.split('?');

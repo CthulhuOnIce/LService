@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
-  import { app, route, go, refreshStatus, refreshSummary, connectEvents, onEvent, toast, narrow } from './lib/state.svelte';
+  import { app, route, go, replaceRoute, refreshStatus, refreshSummary, connectEvents, onEvent, toast, narrow } from './lib/state.svelte';
   import { onStepUp, onUnauthorized } from './lib/api';
   import { appById, builtinApps } from './lib/apps';
-  import { runner } from './lib/runner.svelte';
+  import { runner, runApp } from './lib/runner.svelte';
+  import { get } from './lib/api';
   import { menu } from './lib/menu.svelte';
   import Login from './components/Login.svelte';
   import Home from './components/Home.svelte';
@@ -47,13 +48,25 @@
   }
 
   async function enter() {
+    // shortcut to run one of your apps (#/run/<id>): run it over the home screen
+    const runId = route.app === 'run' ? route.path[0] : null;
+    if (runId) replaceRoute('');
     await refreshSummary();
     connectEvents();
     phase = 'ready';
     // installed app launched without a route: open the desktop if configured
     const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
-    if (!route.app && standalone && app.summary?.open_desktop_on_launch && app.summary.caps.desktop && !sessionStorage.getItem('ls.launched')) go('desktop');
+    if (!route.app && !runId && standalone && app.summary?.open_desktop_on_launch && app.summary.caps.desktop && !sessionStorage.getItem('ls.launched')) go('desktop');
     sessionStorage.setItem('ls.launched', '1');
+    if (runId) {
+      try {
+        const a = (await get('/api/apps')).apps.find((x: any) => x.id === runId);
+        if (a) await runApp(a);
+        else toast('error', "That app doesn't exist any more");
+      } catch {
+        /* toast shown by runApp */
+      }
+    }
   }
 
   onMount(() => {

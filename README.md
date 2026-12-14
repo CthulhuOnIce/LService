@@ -49,6 +49,8 @@ lservice service install            # LaunchAgent in your session
 
 Then grant **Screen Recording** and **Accessibility** to `lservice` in System Settings → Privacy & Security.
 
+On macOS the remote desktop shows a standard arrow instead of the Mac's actual cursor shape, and capture uses CoreGraphics snapshots with software H.264, so the picture is smoothest on Windows, which captures with DXGI and encodes on the GPU.
+
 On every OS, `lservice setup` shows the address and claim code again and (re)configures `tailscale serve`.
 
 ## Security in short

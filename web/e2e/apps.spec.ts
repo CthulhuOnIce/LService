@@ -85,6 +85,22 @@ test('action app runs and shows output', async ({ page }) => {
   await expect(page.getByText('action says playwright')).toBeVisible();
 });
 
+test('home-screen shortcuts open apps and run pinned apps', async ({ page }) => {
+  test.skip(process.platform === 'win32', 'uses sh');
+  await page.goto('/');
+  const yaml = 'name: E2E pinned\npinned: true\nsteps:\n  - type: command\n    shell: sh\n    script: echo "pinned ran"\noutput: panel\n';
+  const r = await api(page, 'POST', '/api/apps', { yaml });
+  expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  const files = manifest.shortcuts.find((s: any) => s.name === 'Files');
+  await page.goto(files.url);
+  await expect(page).toHaveURL(/#\/files/);
+  const pinned = manifest.shortcuts.find((s: any) => s.name === 'E2E pinned');
+  expect(pinned, JSON.stringify(manifest.shortcuts)).toBeTruthy();
+  await page.goto(pinned.url);
+  await expect(page.getByText('pinned ran')).toBeVisible();
+});
+
 test('remote desktop streams the synthetic screen and switches displays', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/#/desktop');
