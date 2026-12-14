@@ -19,5 +19,6 @@ export default defineConfig({
     launchOptions: { channel: process.env.PW_CHANNEL ?? 'chrome' },
     screenshot: 'on',
     trace: 'retain-on-failure',
+    permissions: ['clipboard-read', 'clipboard-write'],
   },
 });

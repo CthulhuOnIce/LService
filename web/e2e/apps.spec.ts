@@ -26,6 +26,19 @@ test('terminal runs a command', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('terminal shell menu lists shells and run-as options', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/terminal');
+  await expect(page.locator('.xterm').first()).toBeVisible();
+  const caps = (await api(page, 'GET', '/api/caps')).json;
+  await page.getByRole('button', { name: 'Choose shell' }).click();
+  await expect(page.getByRole('menuitem').first()).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /default/ })).toHaveCount(1);
+  if (caps.run_as_system) await expect(page.getByRole('menuitem', { name: caps.os === 'windows' ? 'As SYSTEM…' : 'As root…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});
+
 test('terminal splits into two panes', async ({ page }) => {
   test.skip(process.platform === 'win32', 'shell differs');
   const errors = watchErrors(page);

@@ -54,6 +54,7 @@
   let tabs = $state<Tab[]>([]);
   let activeId = $state('');
   let profiles = $state<Profile[]>([]);
+  let defaultProfile = $state('');
   let host: HTMLDivElement | undefined = $state();
   let searchOpen = $state(false);
   let searchText = $state('');
@@ -327,7 +328,7 @@
   }
 
   function profileMenu(e: MouseEvent) {
-    const items: any[] = profiles.map((p) => ({ label: p.name, hint: p.id === profiles[0]?.id ? 'default' : '', run: () => newTab(p.id) }));
+    const items: any[] = profiles.map((p) => ({ label: p.name, hint: p.id === (defaultProfile || profiles[0]?.id) ? 'default' : '', run: () => newTab(p.id) }));
     if (app.summary?.caps.run_as_elevated || app.summary?.caps.run_as_system) items.push({ sep: true });
     if (app.summary?.caps.run_as_elevated) items.push({ label: 'As administrator…', icon: ShieldAlert, run: () => newTab(undefined, 'elevated') });
     if (app.summary?.caps.run_as_system) items.push({ label: app.summary.caps.os === 'windows' ? 'As SYSTEM…' : 'As root…', icon: ShieldAlert, danger: true, run: () => newTab(undefined, 'system') });
@@ -446,8 +447,9 @@
     host!.addEventListener('touchstart', onTouchStart, { passive: true });
     host!.addEventListener('touchmove', onTouchMove, { passive: false });
     try {
-      const [p, list]: [Profile[], Info[]] = await Promise.all([get('/api/term/profiles'), get('/api/term')]);
-      profiles = p;
+      const [p, list]: [{ profiles: Profile[]; default: string }, Info[]] = await Promise.all([get('/api/term/profiles'), get('/api/term')]);
+      profiles = p.profiles;
+      defaultProfile = p.default;
       for (const info of list) {
         const t = makeTab(info);
         tabs.push(t);

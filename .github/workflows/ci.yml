@@ -116,6 +116,21 @@ jobs:
           $probe = "$env:PUBLIC\lservice-probe.log"
           for ($i = 0; $i -lt 30; $i++) { if ((Test-Path $probe) -and (Select-String -Quiet -Path $probe -Pattern '^shown')) { break }; Start-Sleep 1 }
           Get-Content $probe
+          # the setup dialog the installer shows: it names the claim code, and Cancel closes it
+          $exe = "$env:ProgramFiles\LService\lservice.exe"
+          $code = (& $exe --data-dir C:\ProgramData\LService claim-code).Trim()
+          $dlg = Start-Process $exe -ArgumentList '--data-dir', 'C:\ProgramData\LService', 'setup', '--dialog', '--no-serve' -PassThru
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [Windows.Automation.AutomationElement]
+          $w = $null
+          for ($i = 0; $i -lt 30 -and -not $w; $i++) { Start-Sleep 1; $w = $A::RootElement.FindFirst('Children', (New-Object Windows.Automation.PropertyCondition($A::NameProperty, 'LService is ready'))) }
+          if (-not $w) { throw 'the setup dialog did not appear' }
+          $text = ($w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join "`n"
+          Write-Host $text
+          if ($text -notmatch [regex]::Escape($code)) { throw "the setup dialog does not show the claim code $code" }
+          $cancel = $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition($A::NameProperty, 'Cancel')))
+          $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          if (-not $dlg.WaitForExit(15000)) { throw 'the setup dialog did not close' }
           cd web
           npm ci
           npx playwright test -c playwright.windows.config.ts
