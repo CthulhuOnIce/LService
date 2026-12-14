@@ -39,6 +39,8 @@ export interface InputHost {
   mode(): InputMode;
   edgeSwitch(): boolean;
   haptic(): void;
+  /** Three-finger swipe: up shows the keyboard and extra keys, down hides the keyboard. */
+  keyboard(show: boolean): void;
 }
 
 const TAP_MS = 220;
@@ -72,6 +74,7 @@ export class InputController {
   private scrollAcc = { x: 0, y: 0 };
   private pinch0 = { d: 0, cx: 0, cy: 0 };
   private swipe = { start: 0, done: false };
+  private three = { y0: 0, done: false };
   private lastMoveT = 0;
 
   constructor(
@@ -246,6 +249,10 @@ export class InputController {
         this.swipe = { start: edge ? (a.sx + b.sx) / 2 : -1, done: false };
         this.scrollAcc = { x: 0, y: 0 };
         this.gesture = 'none';
+      } else if (this.touches.size === 3) {
+        const ts = [...this.touches.values()];
+        // a three-finger tap is a middle click; a vertical swipe shows or hides the keyboard
+        this.three = { y0: ts.reduce((s, t) => s + t.y, 0) / 3, done: false };
       }
     }
   }
@@ -301,6 +308,18 @@ export class InputController {
         this.gx = g.x;
         this.gy = g.y;
         this.queueMove(g.x, g.y);
+      }
+      return;
+    }
+
+    if (this.touches.size === 3) {
+      if (this.three.done) return;
+      const y = [...this.touches.values()].reduce((s, t) => s + t.y, 0) / 3;
+      if (Math.abs(y - this.three.y0) > 60) {
+        this.three.done = true;
+        this.gesture = 'swipe';
+        this.host.haptic();
+        this.host.keyboard(y < this.three.y0);
       }
       return;
     }

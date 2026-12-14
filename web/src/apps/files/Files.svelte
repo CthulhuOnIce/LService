@@ -18,13 +18,13 @@
   const { route, go, replaceRoute } = P;
   import {
     ArrowLeft, ArrowRight, ArrowUp, RefreshCw, Search, LayoutGrid, List, Eye, EyeOff, ShieldAlert, FolderPlus, FilePlus, Upload, FolderUp,
-    MoreVertical, Star, StarOff, Copy, Scissors, ClipboardPaste, Trash2, Pencil, Download, ExternalLink, Link, SquareTerminal, FileCode,
+    MoreVertical, Star, Pin, StarOff, Copy, Scissors, ClipboardPaste, Trash2, Pencil, Download, ExternalLink, Link, SquareTerminal, FileCode,
     HardDrive, Clock, X, Menu as MenuIcon, ArrowDownNarrowWide, ArrowUpNarrowWide, CheckSquare, Square, Info, Ban, FolderOpen,
   } from '@lucide/svelte';
 
   interface Drive { name: string; path: string; total: number; free: number; removable: boolean; fs: string }
   interface Known { name: string; path: string; icon: string }
-  interface Fav { name: string; path: string }
+  interface Fav { name: string; path: string; /** also shown on the home screen */ home?: boolean }
   interface Roots { drives: Drive[]; known: Known[]; favorites: Fav[]; recent: { path: string; ts: number }[]; home: string; sep: string }
   interface Job { id: string; kind: string; sources: string[]; dest: string; total: number; done: number; files_total: number; files_done: number; current: string; status: string; error: string | null }
   type SortKey = 'name' | 'size' | 'mtime' | 'type';
@@ -372,6 +372,21 @@
     }
   }
 
+  const onHome = (p: string) => !!roots?.favorites.some((f) => f.path === p && f.home);
+  /** Pin a folder to the home screen (it becomes a favorite too), or unpin it. */
+  async function toggleHome(p = path, name = baseName(p) || p) {
+    if (!roots) return;
+    const pin = !onHome(p);
+    const favs = roots.favorites.some((f) => f.path === p) ? roots.favorites.map((f) => (f.path === p ? { ...f, home: pin } : f)) : [...roots.favorites, { name, path: p, home: true }];
+    try {
+      await put('/api/fs/favorites', favs);
+      roots.favorites = favs;
+      toast('ok', pin ? `${name} is on the home screen` : `${name} removed from the home screen`);
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   async function renameFav(f: Fav) {
     if (!roots) return;
     const name = await promptDialog('Rename favorite', f.name);
@@ -429,6 +444,7 @@
             ? [
                 { label: 'Open terminal here', icon: SquareTerminal, run: () => termHere(e.path) },
                 { label: roots?.favorites.some((f) => f.path === e.path) ? 'Remove from favorites' : 'Add to favorites', icon: Star, run: () => toggleFav(e.path, e.name) },
+                { label: onHome(e.path) ? 'Unpin from Home' : 'Pin to Home', icon: Pin, run: () => toggleHome(e.path, e.name) },
               ]
             : []),
           { label: isDirLike(e) ? 'Download as ZIP' : 'Download', icon: Download, run: () => download(e) },
@@ -460,6 +476,7 @@
       { sep: true },
       { label: 'Open terminal here', icon: SquareTerminal, run: () => termHere() },
       { label: isFav ? 'Remove from favorites' : 'Add to favorites', icon: Star, run: () => toggleFav() },
+      { label: onHome(path) ? 'Unpin from Home' : 'Pin to Home', icon: Pin, run: () => toggleHome() },
       { label: 'Copy path', icon: Copy, run: () => copyText(path) },
       { label: 'Refresh', icon: RefreshCw, hint: 'F5', run: reload },
     ]);

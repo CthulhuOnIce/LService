@@ -20,7 +20,15 @@
   } from '@lucide/svelte';
 
   // ---------------- settings ----------------
-  type Prefs = { preset: string; codec: string; mode: InputMode; audio: boolean; stats: boolean; scale: 'fit' | '1:1'; keysbar: boolean; clipboard: string };
+  type Prefs = { preset: string; codec: string; mode: InputMode; audio: boolean; stats: boolean; scale: 'fit' | '1:1'; keysbar: boolean; clipboard: string; monKeys: MonKeys };
+  /** Modifiers for the monitor shortcuts (…+1…9, …+0, …+←/→). */
+  type MonKeys = 'ctrl+alt' | 'ctrl+shift' | 'alt+shift' | 'off';
+  const MON_KEYS: [MonKeys, string][] = [
+    ['ctrl+alt', 'Ctrl+Alt'],
+    ['ctrl+shift', 'Ctrl+Shift'],
+    ['alt+shift', 'Alt+Shift'],
+    ['off', 'Off'],
+  ];
   const defaults = app.summary?.desktop_defaults ?? {};
   // Choices made in the viewer are remembered per browser, but when the PC's defaults change in
   // Settings, the new default wins for that option (`_d` remembers the defaults last seen).
@@ -36,6 +44,7 @@
     stats: false,
     scale: 'fit',
     keysbar: isTouch(),
+    monKeys: 'ctrl+alt',
     ...stored,
   });
   $effect(() => localStorage.setItem('ls.desktop', JSON.stringify({ ...prefs, _d: pcDefaults })));
@@ -48,7 +57,14 @@
   let session = $state(route.query.get('session') ?? '');
   let sessions = $state<any[]>([]);
   let displays = $state<P.DisplayInfo[]>([]);
-  let current = $state<number>(route.query.has('display') ? Number(route.query.get('display')) : NaN);
+  // the display last viewed in each session is remembered on this device
+  const displayKey = (s: string) => `ls.desktop.display:${s || 'console'}`;
+  const remembered = (s: string) => {
+    const v = localStorage.getItem(displayKey(s));
+    return v === null ? NaN : Number(v);
+  };
+  // svelte-ignore state_referenced_locally
+  let current = $state<number>(route.query.has('display') ? Number(route.query.get('display')) : remembered(session));
   let region = $state({ x: 0, y: 0, width: 1920, height: 1080 });
   let codec = $state('');
   let stats = $state<any>(null);
@@ -227,6 +243,7 @@
         status = 'live';
         region = { x: m.x, y: m.y, width: m.w, height: m.h };
         current = m.display;
+        if (!popout) localStorage.setItem(displayKey(session), String(current));
         displays = m.displays ?? displays;
         codec = m.codec;
         if (m.privacy) privacy = m.privacy;
@@ -383,7 +400,11 @@
   }
 
   function shortcut(e: KeyboardEvent): boolean | 'native' {
-    if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey) {
+    const mk = prefs.monKeys;
+    const monMods =
+      !e.metaKey &&
+      ((mk === 'ctrl+alt' && e.ctrlKey && e.altKey && !e.shiftKey) || (mk === 'ctrl+shift' && e.ctrlKey && e.shiftKey && !e.altKey) || (mk === 'alt+shift' && e.altKey && e.shiftKey && !e.ctrlKey));
+    if (monMods) {
       if (/^Digit[1-9]$/.test(e.code)) {
         const i = Number(e.code.slice(5)) - 1;
         if (i < displays.length) {
@@ -631,6 +652,7 @@
   }
 
   let showQuality = $state(false);
+  const monKeysLabel = $derived(MON_KEYS.find(([k]) => k === prefs.monKeys)?.[1] ?? 'Ctrl+Alt');
   function moreMenu(e: MouseEvent) {
     const items: any[] = [
       { label: 'Quality & codec…', icon: Gauge, run: () => (showQuality = true) },
@@ -644,6 +666,7 @@
       { label: prefs.scale === 'fit' ? 'Actual size (1:1)' : 'Fit to window', run: () => ((prefs.scale = prefs.scale === 'fit' ? '1:1' : 'fit'), (zoom = 1)) },
       { label: prefs.stats ? 'Hide statistics' : 'Show statistics', run: () => (prefs.stats = !prefs.stats) },
       { label: prefs.keysbar ? 'Hide extra keys' : 'Show extra keys', run: () => (prefs.keysbar = !prefs.keysbar) },
+      { label: `Monitor shortcuts: ${monKeysLabel}…`, icon: Keyboard, run: () => setTimeout(() => openMenu({ x: e.clientX, y: e.clientY }, MON_KEYS.map(([k, l]) => ({ label: `${prefs.monKeys === k ? '✓ ' : ''}${l}${k === 'off' ? '' : ' + 1…9, 0, ←/→'}`, run: () => (prefs.monKeys = k) })))) },
       { sep: true },
     ];
     if (displays.length > 1 && current >= 0) items.push({ label: 'Open this display in a new window', icon: ExternalLink, run: () => popoutDisplay(current) });
@@ -669,7 +692,7 @@
     showSessions = false;
     if (id === session) return;
     session = id;
-    current = NaN;
+    current = remembered(id);
     disconnect();
     retry = 0;
     gotFrame = false;
@@ -752,6 +775,9 @@
       mode: () => prefs.mode,
       edgeSwitch: () => app.summary?.desktop_defaults?.edge_switch ?? true,
       haptic: () => navigator.vibrate?.(12),
+      keyboard: (show) => {
+        if (show !== (kbdOpen && document.activeElement === sink)) toggleKeyboard();
+      },
     });
     keyboard = new KeyboardController(sink!, {
       send,

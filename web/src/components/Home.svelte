@@ -2,13 +2,13 @@
   import { onMount } from 'svelte';
   import { app, go, refreshSummary, setTheme, onEvent, toastError, toast, ui } from '../lib/state.svelte';
   import { builtinApps } from '../lib/apps';
-  import { get, post, fmtBytes, fmtDuration } from '../lib/api';
+  import { get, post, put, fmtBytes, fmtDuration } from '../lib/api';
   import { runApp, type AppSummary } from '../lib/runner.svelte';
   import { openMenu } from '../lib/menu.svelte';
   import { confirmDialog } from '../lib/dialog.svelte';
   import AppIcon from './AppIcon.svelte';
-  import { Power, Lock, Moon, RotateCcw, LogOut, Sun, SunMoon, Plus, MonitorOff, Wifi, WifiOff, Users, SquareTerminal, Search, Folder, FileText, Zap } from '@lucide/svelte';
-  import { recent } from '../lib/recent.svelte';
+  import { Power, Lock, Moon, RotateCcw, LogOut, Sun, SunMoon, Plus, MonitorOff, Wifi, WifiOff, Users, SquareTerminal, Search, Folder, FileText, Zap, PinOff } from '@lucide/svelte';
+  import { recent, splitPath } from '../lib/recent.svelte';
 
   let actions = $state<AppSummary[]>([]);
   let active = $state<string[]>([]);
@@ -23,8 +23,28 @@
     }
   }
 
+  // folders pinned from Files (favorites marked for the home screen)
+  interface Fav {
+    name: string;
+    path: string;
+    home?: boolean;
+  }
+  let favs = $state<Fav[]>([]);
+  const pinned = $derived(favs.filter((f) => f.home));
+  const loadFavs = () => get<Fav[]>('/api/fs/favorites').then((v) => (favs = v), () => {});
+  async function unpin(f: Fav) {
+    const next = favs.map((x) => (x.path === f.path ? { ...x, home: false } : x));
+    try {
+      await put('/api/fs/favorites', next);
+      favs = next;
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   onMount(() => {
     loadApps();
+    loadFavs();
     const t = setInterval(() => refreshSummary().catch(() => {}), 5000);
     const offs = [onEvent('apps', loadApps), onEvent('run', loadApps), onEvent('desktop_viewers', () => refreshSummary().catch(() => {}))];
     return () => {
@@ -118,6 +138,31 @@
       {/each}
     </div>
   </section>
+
+  {#if pinned.length}
+    <section>
+      <div class="sec-head row"><h2 class="grow">Pinned</h2></div>
+      <div class="recent">
+        {#each pinned as f (f.path)}
+          <button
+            class="rc card"
+            title={f.path}
+            onclick={() => go('files', [], { path: f.path })}
+            oncontextmenu={(e) => {
+              e.preventDefault();
+              openMenu(e, [{ label: 'Unpin from Home', icon: PinOff, run: () => unpin(f) }]);
+            }}
+          >
+            <span class="ri k-folder"><Folder size={16} /></span>
+            <span class="rt">
+              <span class="ellipsis">{f.name}</span>
+              <span class="tiny dim ellipsis">{splitPath(f.path)[1]}</span>
+            </span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
 
   {#if recent.items.length}
     <section>

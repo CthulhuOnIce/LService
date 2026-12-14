@@ -70,7 +70,7 @@ Run on a Windows 10 or 11 PC with Tailscale signed in.
    - Open a **System** tab: `whoami` should print `nt authority\system`.
 4. **Desktop:**
    - **Picture:** the picture appears, with the right cursor shapes (arrow, I-beam, resize).
-   - **Monitors:** with two monitors, the map shows both; `Ctrl+Alt+1/2/0` switches between them and All.
+   - **Monitors:** with two monitors, the map shows both; `Ctrl+Alt+1/2/0` switches between them and All. Reconnect without `display=` in the address: it should open the monitor you last viewed.
    - **Mixed DPI:** with one monitor at 100% and another at 150%, clicks land where you tap.
    - **Lock screen:** press **Win+L** from the toolbar. The lock screen is visible and you can type the PIN.
    - **UAC:** start an elevated program. The UAC prompt is visible and clickable.

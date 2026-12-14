@@ -295,3 +295,51 @@ test('switching apps resumes where each was left', async ({ page }) => {
   await expect(page).toHaveURL(/#\/tasks\/services/);
   expect(errors).toEqual([]);
 });
+
+test('remote desktop remembers the display and can rebind its shortcuts', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/desktop');
+  const screen = page.locator('.screen');
+  const disp = page.locator('button.disp');
+  await expect(disp).toBeVisible();
+  // keys pressed before the display list arrives are ignored, so retry until it switches
+  const press = async (keys: string, want: RegExp, not = false) =>
+    expect(async () => {
+      await screen.click({ position: { x: 300, y: 200 } });
+      await page.keyboard.press(keys);
+      if (not) await expect(disp).not.toContainText(want, { timeout: 1500 });
+      else await expect(disp).toContainText(want, { timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+  await press('Control+Alt+0', /All/i);
+  // a fresh visit without a display in the address opens the one last viewed
+  await page.goto('/');
+  await page.goto('/#/desktop');
+  await page.reload();
+  await expect(disp).toContainText(/All/i);
+  // monitor shortcuts on Ctrl+Shift instead
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByText(/^Monitor shortcuts/).click();
+  await page.getByText(/^Ctrl\+Shift \+ 1/).click();
+  await press('Control+Shift+1', /All/i, true);
+  await page.keyboard.press('Control+Alt+0');
+  await expect(disp).not.toContainText(/All/i);
+  await page.evaluate(() => localStorage.removeItem('ls.desktop'));
+  expect(errors).toEqual([]);
+});
+
+test('a folder pinned in Files shows on the home screen', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  await page.goto('/#/files?path=' + encodeURIComponent(work));
+  const sub = page.locator('main .item', { hasText: 'sub' }).first();
+  await expect(sub).toBeVisible();
+  await sub.click({ button: 'right' });
+  await page.getByText('Pin to Home').click();
+  await page.goto('/');
+  const card = page.locator('.rc', { hasText: 'sub' }).first();
+  await expect(page.getByRole('heading', { name: 'Pinned' })).toBeVisible();
+  await card.click({ button: 'right' });
+  await page.getByText('Unpin from Home').click();
+  await expect(page.getByRole('heading', { name: 'Pinned' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

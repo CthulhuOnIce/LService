@@ -296,7 +296,9 @@ impl Desktop {
     pub fn open_viewer(self: &Arc<Self>, params: ViewerParams, out: tmpsc::Sender<OutMsg>) -> u64 {
         let vid = self.next_vid.fetch_add(1, Ordering::Relaxed);
         let (ctl_tx, ctl_rx) = mpsc::channel();
-        let display = params.display.unwrap_or_else(|| self.primary_index());
+        // a remembered display that has since been unplugged falls back to the primary one
+        let count = self.displays.read().len() as i32;
+        let display = params.display.filter(|&d| d == -1 || (0..count).contains(&d)).unwrap_or_else(|| self.primary_index());
         let v = Arc::new(Viewer {
             out,
             ctl: ctl_tx,
