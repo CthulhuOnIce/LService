@@ -113,8 +113,9 @@ jobs:
           Write-Host "runner process session: $([Diagnostics.Process]::GetCurrentProcess().SessionId), console session: $((Get-CimInstance Win32_ComputerSystem).UserName)"
           query user 2>&1 | Out-Host
           Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PWD\scripts\ci\input-probe.ps1"
-          for ($i = 0; $i -lt 30 -and -not (Select-String -Quiet -Path "$env:PUBLIC\lservice-probe.log" -Pattern '^shown' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
-          Get-Content "$env:PUBLIC\lservice-probe.log"
+          $probe = "$env:PUBLIC\lservice-probe.log"
+          for ($i = 0; $i -lt 30; $i++) { if ((Test-Path $probe) -and (Select-String -Quiet -Path $probe -Pattern '^shown')) { break }; Start-Sleep 1 }
+          Get-Content $probe
           cd web
           npm ci
           npx playwright test -c playwright.windows.config.ts
