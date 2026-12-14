@@ -87,7 +87,7 @@ async function terminalWhoami(page: Page, menu: string | null, args: string, out
   await page.goto('/#/terminal');
   await expect(page.locator('.xterm').first()).toBeVisible();
   if (menu) {
-    await page.getByRole('button', { name: 'More terminal options' }).click();
+    await page.getByRole('button', { name: 'Choose shell' }).click();
     await page.getByRole('menuitem', { name: menu }).click();
   }
   const term = page.locator('.xterm:visible').last();

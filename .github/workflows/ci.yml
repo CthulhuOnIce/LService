@@ -119,6 +119,13 @@ jobs:
           cd web
           npm ci
           npx playwright test -c playwright.windows.config.ts
+      - name: Collect the service logs
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force web/test-results-windows/service-logs | Out-Null
+          Copy-Item C:/ProgramData/LService/logs/* web/test-results-windows/service-logs -ErrorAction SilentlyContinue
+          Copy-Item $env:PUBLIC/lservice-probe.log web/test-results-windows -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
@@ -126,7 +133,6 @@ jobs:
           path: |
             web/playwright-report-windows
             web/test-results-windows
-            C:/ProgramData/LService/logs
           if-no-files-found: ignore
       - name: Self-update the installed service in place, then uninstall
         if: runner.os == 'Windows'

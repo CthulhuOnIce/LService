@@ -17,6 +17,15 @@ export function charToCode(ch: string): { code: string; shift: boolean } | null 
   return r ? { code: r[0], shift: r[1] } : null;
 }
 
+/** A letter whose case disagrees with Shift (local Caps Lock, or a synthetic event): the key
+ *  code alone would type the wrong case on the PC, so it goes as text instead. Only when the
+ *  code is the letter's own key, so other layouts (QWERTZ, AZERTY) keep sending key codes. */
+export function caseMismatch(e: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>): boolean {
+  if (e.ctrlKey || e.altKey || e.metaKey || !/^[a-z]$/i.test(e.key)) return false;
+  const c = charToCode(e.key);
+  return !!c && c.code === e.code && c.shift !== e.shiftKey;
+}
+
 export interface KeyboardHost {
   send(msg: any): void;
   /** Local shortcut handler: true = handled locally (not sent), 'native' = let the browser
@@ -100,6 +109,10 @@ export class KeyboardController {
       return;
     }
     if (e.repeat && MODS.has(e.code)) return;
+    if (caseMismatch(e)) {
+      this.host.send({ t: 'txt', s: e.key });
+      return;
+    }
     this.down.add(e.code);
     this.host.send({ t: 'k', c: e.code, d: true });
   };
