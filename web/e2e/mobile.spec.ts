@@ -18,3 +18,15 @@ test('desktop on a phone shows the touch controls', async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(1);
   expect(errors).toEqual([]);
 });
+
+test('terminal draws its output on a phone', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/terminal');
+  const term = page.locator('.xterm').first();
+  await expect(term).toBeVisible();
+  await term.click();
+  await page.keyboard.type('echo phone-$((6*7))\n');
+  // the phone uses xterm's DOM renderer, so the text is in the page
+  await expect(page.locator('.xterm-rows')).toContainText('phone-42');
+  expect(errors).toEqual([]);
+});

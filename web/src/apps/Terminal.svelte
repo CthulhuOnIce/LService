@@ -173,8 +173,9 @@
     if (!tab.el.isConnected) {
       host.appendChild(tab.el);
       tab.term.open(tab.el);
-      try {
-        // GPU renderer when available
+      // GPU renderer on desktops; phones keep the DOM renderer, which is light at phone
+      // sizes, lets the OS select text natively, and avoids mobile WebGL glitches.
+      if (!matchMedia('(pointer: coarse)').matches) try {
         import('@xterm/addon-webgl').then(({ WebglAddon }) => {
           try {
             const w = new WebglAddon();
