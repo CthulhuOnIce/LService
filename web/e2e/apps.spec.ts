@@ -26,6 +26,26 @@ test('terminal runs a command', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('terminal splits into two panes', async ({ page }) => {
+  test.skip(process.platform === 'win32', 'shell differs');
+  const errors = watchErrors(page);
+  const out = join(env().work, 'from-split.txt');
+  await page.goto('/#/terminal');
+  await expect(page.locator('.xterm').first()).toBeVisible();
+  await page.getByRole('button', { name: 'More terminal options' }).click();
+  await page.getByText('Split right').click();
+  const panes = page.locator('.tpane:visible');
+  await expect(panes).toHaveCount(2);
+  // the new pane has focus: type there
+  await page.waitForTimeout(500);
+  await page.keyboard.type(`echo split-$((2*21)) > '${out}'\n`);
+  await expect.poll(() => { try { return readFileSync(out, 'utf8'); } catch { return ''; } }).toContain('split-42');
+  await page.getByRole('button', { name: 'More terminal options' }).click();
+  await page.getByText('Close split view').click();
+  await expect(panes).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
 test('files lists, creates and renames', async ({ page }) => {
   const { work } = env();
   const errors = watchErrors(page);

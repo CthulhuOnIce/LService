@@ -7,12 +7,13 @@
   import { Unicode11Addon } from '@xterm/addon-unicode11';
   import '@xterm/xterm/css/xterm.css';
   import AppBar from '../components/AppBar.svelte';
-  import { get, post, del, req, wsUrl } from '../lib/api';
-  import { app, route, replaceRoute, toastError, isTouch, toast } from '../lib/state.svelte';
+  import { get, post, del, req, qs, wsUrl } from '../lib/api';
+  import { app, route, go, replaceRoute, toastError, isTouch, toast } from '../lib/state.svelte';
+  import { findPaths } from './termlinks';
   import { openMenu } from '../lib/menu.svelte';
   import { promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
-  import { Plus, X, Search, ClipboardPaste, Copy, ShieldAlert, ChevronDown, ZoomIn, ZoomOut, Keyboard, ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from '@lucide/svelte';
+  import { Plus, X, Search, ClipboardPaste, Copy, ShieldAlert, ChevronDown, ZoomIn, ZoomOut, Keyboard, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoreVertical, Columns2, Rows2, Square, Check } from '@lucide/svelte';
 
   interface Info {
     id: string;
@@ -53,6 +54,10 @@
   let altSticky = $state(false);
   let showKeys = $state(isTouch());
   const active = $derived(tabs.find((t) => t.info.id === activeId));
+  /** Two terminals side by side (row) or stacked (column); shown while either is active. */
+  let split = $state<{ a: string; b: string; dir: 'row' | 'column' } | null>(null);
+  let copyOnSelect = $state(localStorage.getItem('ls.term.copysel') === '1');
+  const inSplit = (id: string) => !!split && (split.a === id || split.b === id);
 
   const theme = {
     background: '#0b0d12',
@@ -85,6 +90,35 @@
     term.loadAddon(u);
     term.unicode.activeVersion = '11';
     const tab: Tab = { info, term, fit, search, ws: null, el, exited: !!info.exited, retry: 0, closing: false };
+    // file paths in the output open in Files or Editor (Ctrl/Cmd+click; a tap on phones)
+    term.registerLinkProvider({
+      provideLinks(y, cb) {
+        const line = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+        const found = findPaths(line);
+        cb(
+          found.length
+            ? found.map((m) => ({
+                range: { start: { x: m.start + 1, y }, end: { x: m.end, y } },
+                text: m.path,
+                decorations: { underline: true, pointerCursor: true },
+                activate: (e: MouseEvent) => {
+                  if (e.ctrlKey || e.metaKey || isTouch()) openPath(m.path);
+                },
+              }))
+            : undefined,
+        );
+      },
+    });
+    term.onSelectionChange(() => {
+      if (copyOnSelect && term.hasSelection()) navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+    });
+    // in a split, the pane you type in is the active tab
+    el.addEventListener('focusin', () => {
+      if (activeId !== info.id && tabs.includes(tab)) {
+        activeId = info.id;
+        replaceRoute('terminal', [info.id]);
+      }
+    });
     term.onData((d) => {
       if (ctrlSticky && d.length === 1) {
         const c = d.toUpperCase().charCodeAt(0);
@@ -168,7 +202,38 @@
     };
   }
 
+  async function openPath(p: string) {
+    try {
+      const e = await get<{ kind: string; target_dir: boolean }>(`/api/fs/stat${qs({ path: p })}`);
+      if (e.kind === 'dir' || e.target_dir) go('files', [], { path: p });
+      else go('editor', [], { path: p });
+    } catch (e) {
+      toastError(e, `Can't open ${p}`);
+    }
+  }
+
+  function visibleTabs(): Tab[] {
+    if (split && inSplit(activeId)) return tabs.filter((t) => inSplit(t.info.id));
+    return active ? [active] : [];
+  }
+
   function mount(tab: Tab) {
+    if (!host) return;
+    const show = split && inSplit(tab.info.id) ? tabs.filter((t) => inSplit(t.info.id)) : [tab];
+    for (const t of show) open(t);
+    host.classList.toggle('split', show.length > 1);
+    host.style.flexDirection = show.length > 1 ? split!.dir : '';
+    for (const t of tabs) {
+      t.el.style.display = show.includes(t) ? '' : 'none';
+      t.el.style.order = split && t.info.id === split.b ? '1' : '0';
+    }
+    requestAnimationFrame(() => {
+      for (const t of show) t.fit.fit();
+      tab.term.focus();
+    });
+  }
+
+  function open(tab: Tab) {
     if (!host) return;
     if (!tab.el.isConnected) {
       host.appendChild(tab.el);
@@ -192,11 +257,6 @@
         if (tab.exited && domEvent.key === 'Enter') closeTab(tab.info.id, true);
       });
     }
-    for (const t of tabs) t.el.style.display = t === tab ? 'block' : 'none';
-    requestAnimationFrame(() => {
-      tab.fit.fit();
-      tab.term.focus();
-    });
   }
 
   async function select(id: string) {
@@ -207,13 +267,14 @@
     replaceRoute('terminal', [id]);
   }
 
-  async function newTab(profile?: string, run_as = 'user') {
+  async function newTab(profile?: string, run_as = 'user', splitDir?: 'row' | 'column') {
     try {
       const size = active ? { cols: active.term.cols, rows: active.term.rows } : { cols: 100, rows: 30 };
       const info: Info = await post('/api/term', { profile, run_as, ...size, cwd: route.query.get('cwd') ?? undefined });
       const t = makeTab(info);
       tabs = [...tabs, t];
       connect(t);
+      if (splitDir && activeId) split = { a: activeId, b: info.id, dir: splitDir };
       await select(info.id);
     } catch (e) {
       toastError(e, "Couldn't open a terminal");
@@ -225,6 +286,7 @@
     if (!t) return;
     t.closing = true;
     t.ws?.close();
+    if (inSplit(id)) split = null;
     if (!already || t.exited) await del(`/api/term/${encodeURIComponent(id)}`).catch(() => {});
     t.term.dispose();
     t.el.remove();
@@ -276,12 +338,54 @@
     active?.term.focus();
   }
   function zoom(d: number) {
-    fontSize = Math.min(28, Math.max(9, fontSize + d));
+    setFont(fontSize + d);
+  }
+  function setFont(n: number) {
+    n = Math.min(28, Math.max(9, Math.round(n)));
+    if (n === fontSize) return;
+    fontSize = n;
     localStorage.setItem('ls.term.font', String(fontSize));
     for (const t of tabs) {
       t.term.options.fontSize = fontSize;
-      t.fit.fit();
+      if (t.el.style.display !== 'none') t.fit.fit();
     }
+  }
+
+  // pinch with two fingers to change the text size
+  let pinch: { d: number; size: number } | null = null;
+  const touchDist = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  function onTouchStart(e: TouchEvent) {
+    pinch = e.touches.length === 2 ? { d: touchDist(e), size: fontSize } : null;
+  }
+  function onTouchMove(e: TouchEvent) {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    setFont(pinch.size * (touchDist(e) / pinch.d));
+  }
+
+  function unsplit() {
+    split = null;
+    if (active) mount(active);
+  }
+  function moreMenu(e: MouseEvent) {
+    const items: any[] = [];
+    if (split && inSplit(activeId)) items.push({ label: 'Close split view', icon: Square, run: unsplit });
+    else if (active) {
+      items.push({ label: 'Split right', icon: Columns2, run: () => newTab(active!.info.profile, active!.info.run_as, 'row') });
+      items.push({ label: 'Split down', icon: Rows2, run: () => newTab(active!.info.profile, active!.info.run_as, 'column') });
+    }
+    items.push({ sep: true });
+    items.push({
+      label: 'Copy on select',
+      icon: copyOnSelect ? Check : undefined,
+      run: () => {
+        copyOnSelect = !copyOnSelect;
+        localStorage.setItem('ls.term.copysel', copyOnSelect ? '1' : '0');
+      },
+    });
+    items.push({ label: 'Larger text', icon: ZoomIn, run: () => zoom(1) });
+    items.push({ label: 'Smaller text', icon: ZoomOut, run: () => zoom(-1) });
+    openMenu(e, items);
   }
   function doSearch(next = true) {
     if (!active || !searchText) return;
@@ -318,8 +422,10 @@
 
   let ro: ResizeObserver;
   onMount(async () => {
-    ro = new ResizeObserver(() => active?.fit.fit());
+    ro = new ResizeObserver(() => visibleTabs().forEach((t) => t.fit.fit()));
     ro.observe(host!);
+    host!.addEventListener('touchstart', onTouchStart, { passive: true });
+    host!.addEventListener('touchmove', onTouchMove, { passive: false });
     try {
       const [p, list]: [Profile[], Info[]] = await Promise.all([get('/api/term/profiles'), get('/api/term')]);
       profiles = p;
@@ -355,10 +461,11 @@
     <button class="btn ghost icon hide-narrow" title="Smaller text" aria-label="Smaller text" onclick={() => zoom(-1)}><ZoomOut size={18} /></button>
     <button class="btn ghost icon hide-narrow" title="Larger text" aria-label="Larger text" onclick={() => zoom(1)}><ZoomIn size={18} /></button>
     <button class="btn ghost icon" title="Extra keys" aria-label="Extra keys" class:on={showKeys} onclick={() => (showKeys = !showKeys)}><Keyboard size={18} /></button>
+    <button class="btn ghost icon" title="More" aria-label="More terminal options" onclick={moreMenu}><MoreVertical size={18} /></button>
   </AppBar>
   <div class="tabs" role="tablist">
     {#each tabs as t (t.info.id)}
-      <div class="tab" class:on={t.info.id === activeId} class:dead={t.exited} role="tab" tabindex="0" aria-selected={t.info.id === activeId} onclick={() => select(t.info.id)} ondblclick={() => rename(t)} onkeydown={(e) => e.key === 'Enter' && select(t.info.id)}>
+      <div class="tab" class:on={t.info.id === activeId} class:paired={inSplit(t.info.id) && t.info.id !== activeId && inSplit(activeId)} class:dead={t.exited} role="tab" tabindex="0" aria-selected={t.info.id === activeId} onclick={() => select(t.info.id)} ondblclick={() => rename(t)} onkeydown={(e) => e.key === 'Enter' && select(t.info.id)}>
         {#if t.info.run_as !== 'user'}<ShieldAlert size={13} color="var(--warn)" />{/if}
         <span class="ellipsis">{t.info.title || profiles.find((p) => p.id === t.info.profile)?.name || t.info.profile}</span>
         <button class="x" aria-label="Close tab" onclick={(e) => { e.stopPropagation(); closeTab(t.info.id); }}><X size={13} /></button>
@@ -436,7 +543,10 @@
     background: #0b0d12;
     color: #e3e6ee;
   }
-  .tab.dead span {
+  .tab.paired {
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+    .tab.dead span {
     text-decoration: line-through;
     opacity: 0.6;
   }
@@ -479,6 +589,29 @@
   .host :global(.tpane) {
     position: absolute;
     inset: 6px 0 0 8px;
+  }
+  .host:global(.split) {
+    display: flex;
+    gap: 0;
+    padding: 0;
+  }
+  .host:global(.split) :global(.tpane) {
+    position: relative;
+    inset: auto;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 6px 0 0 8px;
+  }
+  .host:global(.split) :global(.tpane[style*='order: 1']) {
+    border-left: 1px solid #262b38;
+  }
+  .host:global(.split[style*='column']) :global(.tpane[style*='order: 1']) {
+    border-left: 0;
+    border-top: 1px solid #262b38;
+  }
+  .host:global(.split) :global(.tpane:focus-within) {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
   .host :global(.xterm) {
     height: 100%;
