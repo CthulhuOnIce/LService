@@ -104,3 +104,4 @@ core-foundation = "0.10"
 [dev-dependencies]
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tempfile = "3"
+minisign = { version = "0.7", default-features = false }

@@ -82,6 +82,67 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix build -arch x64 -d Version=0.0.1 -d Exe=target\debug\lservice.exe -d License=LICENSE -o LService-ci.msi installer\windows\lservice.wxs
+      - name: Install the MSI, check the service answers and restarts, uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Wait-Health { for ($i = 0; $i -lt 60; $i++) { try { return Invoke-RestMethod http://127.0.0.1:7820/api/health } catch { Start-Sleep 1 } }; throw 'the service did not answer on 127.0.0.1:7820' }
+          $p = Start-Process msiexec -ArgumentList '/i', 'LService-ci.msi', '/qn', '/l*v', "$env:RUNNER_TEMP\msi-install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi-install.log" -Tail 100; throw "msiexec /i exited with $($p.ExitCode)" }
+          $svc = Get-CimInstance Win32_Service -Filter "Name='LService'"
+          $svc | Format-List Name, State, StartMode, StartName, PathName
+          if ($svc.StartMode -ne 'Auto' -or $svc.StartName -ne 'LocalSystem') { throw 'service is not automatic / LocalSystem' }
+          Wait-Health
+          if (-not (Test-Path "$env:ProgramFiles\LService\lservice.exe")) { throw 'exe not installed' }
+          $sas = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').SoftwareSASGeneration
+          if (-not ($sas -band 1)) { throw 'SoftwareSASGeneration not set' }
+          $rules = Get-NetFirewallRule -DisplayName 'LService (Tailscale)*' -ErrorAction SilentlyContinue
+          if (@($rules).Count -ne 2) { throw "expected 2 firewall rules, found $(@($rules).Count)" }
+          $addr = ($rules | Select-Object -First 1 | Get-NetFirewallAddressFilter).RemoteAddress
+          if ("$addr" -notmatch '100.64.0.0') { throw "firewall rule is not limited to the tailnet: $addr" }
+          # self-update exits the process and relies on the SCM to start it again
+          $svcPid = (Get-CimInstance Win32_Service -Filter "Name='LService'").ProcessId
+          Stop-Process -Id $svcPid -Force
+          Start-Sleep 5
+          Wait-Health
+          if ((Get-CimInstance Win32_Service -Filter "Name='LService'").ProcessId -eq $svcPid) { throw 'the service was not restarted' }
+          $p = Start-Process msiexec -ArgumentList '/x', 'LService-ci.msi', '/qn', '/l*v', "$env:RUNNER_TEMP\msi-uninstall.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi-uninstall.log" -Tail 100; throw "msiexec /x exited with $($p.ExitCode)" }
+          if (Get-Service LService -ErrorAction SilentlyContinue) { throw 'service is still registered after uninstall' }
+          if (Test-Path "$env:ProgramFiles\LService\lservice.exe") { throw 'exe still present after uninstall' }
+          if (Get-NetFirewallRule -DisplayName 'LService (Tailscale)*' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
+      - name: Install as a systemd service, check it answers and restarts, uninstall
+        if: runner.os == 'Linux'
+        run: |
+          exe="$PWD/target/debug/lservice"
+          health() { for i in $(seq 1 60); do curl -fsS http://127.0.0.1:7820/api/health && return 0; sleep 1; done; sudo journalctl -u lservice --no-pager | tail -50; return 1; }
+          sudo "$exe" --data-dir /var/lib/lservice-ci service install
+          health
+          systemctl is-enabled lservice
+          pid=$(systemctl show -p MainPID --value lservice)
+          sudo kill -9 "$pid"
+          sleep 4
+          health
+          [ "$(systemctl show -p MainPID --value lservice)" != "$pid" ]
+          sudo "$exe" --data-dir /var/lib/lservice-ci service uninstall
+          test ! -e /etc/systemd/system/lservice.service
+          sleep 2
+          ! curl -fsS http://127.0.0.1:7820/api/health
+      - name: Install as a LaunchAgent, check it answers and restarts, uninstall
+        if: runner.os == 'macOS'
+        run: |
+          exe="$PWD/target/debug/lservice"
+          data="$HOME/lservice-ci"
+          health() { for i in $(seq 1 60); do curl -fsS http://127.0.0.1:7820/api/health && return 0; sleep 1; done; cat "$data/logs/launchd.log" || true; return 1; }
+          "$exe" --data-dir "$data" service install
+          health
+          pkill -9 -f "$exe --data-dir $data run"
+          sleep 4
+          health
+          "$exe" --data-dir "$data" service uninstall
+          test ! -e "$HOME/Library/LaunchAgents/com.lservice.agent.plist"
+          sleep 2
+          ! curl -fsS http://127.0.0.1:7820/api/health
       - name: Agent log
         if: always()
         shell: bash
