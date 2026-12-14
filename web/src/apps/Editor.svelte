@@ -12,6 +12,7 @@
   import { undo, redo, selectAll } from '@codemirror/commands';
   import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
   import { Text } from '@codemirror/state';
+  import { getDraft, putDraft, deleteDraft, debounced } from './editor/drafts';
   import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock } from '@lucide/svelte';
 
   interface Tab {
@@ -93,6 +94,7 @@
     try {
       const f = await get<TextFile>(`/api/fs/file${qs({ path: t.path, elevated: t.elevated ? 'true' : undefined })}`);
       applyFile(t, f);
+      await restoreDraft(t, f);
     } catch (e) {
       t.error = e instanceof Error ? e.message : String(e);
       states.delete(id);
@@ -119,6 +121,42 @@
     detectLanguage(t);
   }
 
+  // ---------- drafts (unsaved changes kept in the browser) ----------
+  const saveDraft = debounced(700, (t: Tab) => {
+    if (!tabs.some((x) => x.id === t.id)) return;
+    const st = t.id === activeId && view ? view.state : states.get(t.id);
+    if (!st || t.readonly) return;
+    if (t.dirty) putDraft(t.path, t.elevated, { text: st.doc.toString(), etag: t.etag, at: Date.now() });
+    else deleteDraft(t.path, t.elevated);
+  });
+
+  async function restoreDraft(t: Tab, f: TextFile) {
+    if (f.readonly) return;
+    const d = await getDraft(t.path, t.elevated);
+    const st = states.get(t.id);
+    if (!d || !st) return;
+    if (d.text === st.doc.toString()) {
+      deleteDraft(t.path, t.elevated);
+      return;
+    }
+    const changes = { from: 0, to: st.doc.length, insert: d.text };
+    if (t.id === activeId && view) view.dispatch({ changes });
+    else states.set(t.id, st.update({ changes }).state);
+    t.dirty = true;
+    const discard = {
+      label: 'Discard',
+      run: async () => {
+        await deleteDraft(t.path, t.elevated);
+        load(t.id);
+      },
+    };
+    if (d.etag !== f.etag) {
+      // made against an older version: saving goes through the conflict view
+      t.etag = d.etag;
+      toast('warn', 'Restored your unsaved changes', `${t.name} has changed on the PC since. Saving shows the differences.`, discard, 8000);
+    } else toast('info', 'Restored your unsaved changes', t.name, discard, 6000);
+  }
+
   async function detectLanguage(t: Tab, name?: string) {
     const desc = name ? languageByName(name) : findLanguage(t.name);
     t.lang = desc?.name ?? 'Plain text';
@@ -143,7 +181,10 @@
     if (id === activeId) updateCursor(s);
     if (changed) {
       const t = tabs.find((x) => x.id === id);
-      if (t) t.dirty = !s.doc.eq(saved.get(id) ?? Text.empty);
+      if (t) {
+        t.dirty = !s.doc.eq(saved.get(id) ?? Text.empty);
+        saveDraft(String(id), t);
+      }
     }
   }
 
@@ -182,6 +223,7 @@
 
   async function close(t: Tab) {
     if (t.dirty && !(await confirmDialog(`Close “${t.name}” without saving?`, 'Your changes will be lost.', { ok: 'Discard', danger: true }))) return;
+    if (t.dirty) deleteDraft(t.path, t.elevated);
     const i = tabs.findIndex((x) => x.id === t.id);
     tabs.splice(i, 1);
     states.delete(t.id);
@@ -213,6 +255,7 @@
       t.etag = r.etag;
       saved.set(t.id, st.doc);
       t.dirty = false;
+      deleteDraft(t.path, t.elevated);
       t.stale = false;
       toast('ok', 'Saved', t.name, undefined, 1500);
     } catch (e) {
@@ -244,6 +287,7 @@
     if (!st) return;
     try {
       await req('/api/fs/file', { method: 'PUT', body: { path: p, text: st.doc.toString(), encoding: t.encoding, bom: t.bom, eol: t.eol, etag: '', force: false, elevated: t.elevated } });
+      deleteDraft(t.path, t.elevated);
       await openPath(p, t.elevated);
       toast('ok', 'Saved', p);
     } catch (e) {
@@ -375,6 +419,7 @@
 
   async function reload(t: Tab) {
     if (t.dirty && !(await confirmDialog('Reload and discard your changes?', undefined, { ok: 'Reload', danger: true }))) return;
+    await deleteDraft(t.path, t.elevated);
     load(t.id);
   }
 

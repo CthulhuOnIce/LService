@@ -63,6 +63,30 @@ test('editor saves a file', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('editor keeps unsaved changes across a reload', async ({ page }) => {
+  const { work } = env();
+  const file = join(work, 'draft-me.txt');
+  await page.goto('/');
+  expect((await api(page, 'POST', '/api/fs/newfile', { path: file })).status).toBeLessThan(300);
+  await page.goto('/#/editor?path=' + encodeURIComponent(file));
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.type('not saved yet');
+  await page.waitForTimeout(1200); // drafts are written after a short pause
+  page.on('dialog', (d) => d.accept()); // "leave with unsaved changes?"
+  await page.reload();
+  await expect(page.getByText('Restored your unsaved changes')).toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('not saved yet');
+  expect(readFileSync(file, 'utf8')).toBe('');
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => readFileSync(file, 'utf8')).toContain('not saved yet');
+  // saved: the draft is gone, so reopening shows no restore notice
+  await page.reload();
+  await expect(page.locator('.cm-content')).toContainText('not saved yet');
+  await expect(page.getByText('Restored your unsaved changes')).toHaveCount(0);
+});
+
 test('tasks shows processes and performance', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/#/tasks/processes');
