@@ -13,6 +13,7 @@
   import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
   import { Text } from '@codemirror/state';
   import { getDraft, putDraft, deleteDraft, debounced } from './editor/drafts';
+  import { remember, splitPath } from '../lib/recent.svelte';
   import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock } from '@lucide/svelte';
 
   interface Tab {
@@ -80,6 +81,7 @@
     }
     const id = ++seq;
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+    if (!elevated) remember('file', path, ...splitPath(path));
     tabs.push({ id, path, name, elevated, encoding: 'utf-8', bom: false, eol: 'lf', etag: '', readonly: false, size: 0, lang: '', dirty: false, loading: true, error: '', stale: false });
     if (activate) activate_(id);
     persistTabs();

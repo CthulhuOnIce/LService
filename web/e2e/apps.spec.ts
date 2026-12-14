@@ -224,3 +224,29 @@ test('settings backup restores settings and apps', async ({ page }) => {
   expect((await api(page, 'GET', `/api/apps/${app.json.id}`)).status).toBe(200);
 });
 
+test('command palette jumps to apps, paths and recent items', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  await page.goto('/');
+  await expect(page.locator('a.tile[href="#/files"]')).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const box = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(box).toBeVisible();
+  await page.keyboard.type('tsks');
+  await expect(box.getByRole('option').first()).toContainText('Tasks');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/tasks/);
+  // a path opens in Files, and then shows up under Recent
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type(work);
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/files\?path=/);
+  await expect(page.getByText('hello.txt')).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Go to' }).click();
+  await expect(box.locator('.group').first()).toHaveText('Recent');
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+

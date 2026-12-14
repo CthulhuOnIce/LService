@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { app, go, refreshSummary, setTheme, onEvent, toastError, toast } from '../lib/state.svelte';
+  import { app, go, refreshSummary, setTheme, onEvent, toastError, toast, ui } from '../lib/state.svelte';
   import { builtinApps } from '../lib/apps';
   import { get, post, fmtBytes, fmtDuration } from '../lib/api';
   import { runApp, type AppSummary } from '../lib/runner.svelte';
   import { openMenu } from '../lib/menu.svelte';
   import { confirmDialog } from '../lib/dialog.svelte';
   import AppIcon from './AppIcon.svelte';
-  import { Power, Lock, Moon, RotateCcw, LogOut, Sun, SunMoon, Plus, MonitorOff, Wifi, WifiOff, Users, SquareTerminal } from '@lucide/svelte';
+  import { Power, Lock, Moon, RotateCcw, LogOut, Sun, SunMoon, Plus, MonitorOff, Wifi, WifiOff, Users, SquareTerminal, Search } from '@lucide/svelte';
 
   let actions = $state<AppSummary[]>([]);
   let active = $state<string[]>([]);
@@ -75,6 +75,7 @@
         {#if s}{s.hostname} · {s.os}{s.user ? ` · ${s.user}` : ''}{/if}
       </div>
     </div>
+    <button class="btn ghost icon" title="Go to… (Ctrl+K)" aria-label="Go to" onclick={() => (ui.palette = true)}><Search size={19} /></button>
     <button class="btn ghost icon" title="Theme" aria-label="Theme" onclick={() => setTheme(app.theme === 'dark' ? 'light' : app.theme === 'light' ? 'system' : 'dark')}>
       {#if app.theme === 'dark'}<Moon size={19} />{:else if app.theme === 'light'}<Sun size={19} />{:else}<SunMoon size={19} />{/if}
     </button>

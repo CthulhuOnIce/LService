@@ -10,6 +10,7 @@
   import { get, post, del, req, qs, wsUrl } from '../lib/api';
   import { app, route, go, replaceRoute, toastError, isTouch, toast } from '../lib/state.svelte';
   import { findPaths } from './termlinks';
+  import { remember, forget } from '../lib/recent.svelte';
   import { openMenu } from '../lib/menu.svelte';
   import { promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
@@ -263,7 +264,10 @@
     activeId = id;
     await tick();
     const t = tabs.find((x) => x.info.id === id);
-    if (t) mount(t);
+    if (t) {
+      mount(t);
+      remember('terminal', id, t.info.title || profiles.find((p) => p.id === t.info.profile)?.name || t.info.profile, 'Terminal session');
+    }
     replaceRoute('terminal', [id]);
   }
 
@@ -286,6 +290,7 @@
     if (!t) return;
     t.closing = true;
     t.ws?.close();
+    forget('terminal', id);
     if (inSplit(id)) split = null;
     if (!already || t.exited) await del(`/api/term/${encodeURIComponent(id)}`).catch(() => {});
     t.term.dispose();

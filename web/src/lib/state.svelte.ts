@@ -234,4 +234,6 @@ export async function refreshSummary() {
 export const isTouch = () => matchMedia('(pointer: coarse)').matches;
 export const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 export const narrow = $state({ v: matchMedia('(max-width: 720px)').matches });
+/** Shell-level UI state shared between components. */
+export const ui = $state({ palette: false });
 matchMedia('(max-width: 720px)').addEventListener('change', (e) => (narrow.v = e.matches));

@@ -2,6 +2,7 @@
 import { get, post } from './api';
 import { confirmDialog } from './dialog.svelte';
 import { toast, toastError } from './state.svelte';
+import { remember } from './recent.svelte';
 
 export interface AppSummary {
   id: string;
@@ -52,6 +53,7 @@ export async function runApp(a: AppSummary) {
 export async function start(id: string, name: string, output: string, inputs: Record<string, any>) {
   const r = await post(`/api/apps/${encodeURIComponent(id)}/run`, { inputs });
   const runId = r.run;
+  remember('action', id, name, 'Your app');
   if (output === 'stream' || output === 'panel') runner.panel = { id: runId, name };
   else if (output !== 'none') toast('info', `${name} started`);
   return runId;

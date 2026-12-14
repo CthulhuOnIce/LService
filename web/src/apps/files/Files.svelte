@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { remember, splitPath } from '../../lib/recent.svelte';
   import { onMount, onDestroy, tick } from 'svelte';
   import AppBar from '../../components/AppBar.svelte';
   import { icons } from '../../lib/icons';
@@ -111,6 +112,7 @@
       if (seq !== loadSeq) return;
       path = r.path;
       entries = r.entries;
+      if (!keepSel && !elevated) remember('folder', r.path, ...splitPath(r.path));
       if (!keepSel) {
         selected = new Set();
         anchor = -1;

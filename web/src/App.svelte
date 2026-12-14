@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
+  import { ui } from './lib/state.svelte';
+  import Palette from './components/Palette.svelte';
   import { app, route, go, replaceRoute, refreshStatus, refreshSummary, connectEvents, onEvent, toast, narrow } from './lib/state.svelte';
   import { onStepUp, onUnauthorized } from './lib/api';
   import { appById, builtinApps } from './lib/apps';
@@ -15,7 +17,7 @@
   import RunForm from './components/RunForm.svelte';
   import RunPanel from './components/RunPanel.svelte';
   import UploadTray from './components/UploadTray.svelte';
-  import { House } from '@lucide/svelte';
+  import { House, Search } from '@lucide/svelte';
 
   let phase = $state<'loading' | 'login' | 'ready' | 'offline'>('loading');
   let stepUp = $state<null | ((ok: boolean) => void)>(null);
@@ -69,7 +71,20 @@
     }
   }
 
+  // Ctrl/⌘+K opens the palette. In the terminal and the remote desktop Ctrl+K belongs to the
+  // shell or the remote PC, so there it takes Ctrl/⌘+Shift+K.
+  function paletteKey(e: KeyboardEvent) {
+    if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.altKey || phase !== 'ready') return;
+    const t = e.target as HTMLElement | null;
+    const passthrough = route.app === 'desktop' || !!t?.closest?.('.xterm');
+    if (passthrough && !e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ui.palette = !ui.palette;
+  }
+
   onMount(() => {
+    window.addEventListener('keydown', paletteKey, true);
     boot();
     const offs = [
       onEvent('open_app', (d) => go(d.app, [], d.params ?? {})),
@@ -78,7 +93,10 @@
       }),
       onEvent('restarting', () => toast('warn', 'The PC is restarting', 'LService reconnects when it is back.', undefined, 10000)),
     ];
-    return () => offs.forEach((f) => f());
+    return () => {
+      offs.forEach((f) => f());
+      window.removeEventListener('keydown', paletteKey, true);
+    };
   });
 
   const current = $derived(appById(route.app));
@@ -111,6 +129,7 @@
     {#if showRail}
       <nav class="railbar">
         <button class="btn ghost icon" title="Home" aria-label="Home" onclick={() => go('')}><House size={20} /></button>
+        <button class="btn ghost icon" title="Go to… (Ctrl+K)" aria-label="Go to" onclick={() => (ui.palette = true)}><Search size={19} /></button>
         <div class="sep"></div>
         {#each builtinApps.filter((a) => a.needs !== 'desktop' || app.summary?.caps.desktop !== false) as a (a.id)}
           <a class="ri" class:on={a.id === current?.id} href="#/{a.id}" title={a.name} aria-label={a.name} style="--c:{a.color}">
@@ -143,6 +162,7 @@
 {/if}
 
 {#if stepUp}<StepUp done={stepUp} />{/if}
+{#if ui.palette && phase === 'ready'}<Palette onclose={() => (ui.palette = false)} />{/if}
 {#if runner.form}<RunForm />{/if}
 {#if runner.panel}<RunPanel id={runner.panel.id} name={runner.panel.name} />{/if}
 {#if menu.open}<Menu items={menu.open.items} x={menu.open.x} y={menu.open.y} onclose={() => (menu.open = null)} />{/if}
