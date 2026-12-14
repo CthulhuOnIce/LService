@@ -106,6 +106,32 @@ jobs:
           Start-Sleep 5
           Wait-Health
           if ((Get-CimInstance Win32_Service -Filter "Name='LService'").ProcessId -eq $svcPid) { throw 'the service was not restarted' }
+      - name: Windows desktop end-to-end (real capture, input and session-user processes)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Write-Host "runner process session: $([Diagnostics.Process]::GetCurrentProcess().SessionId), console session: $((Get-CimInstance Win32_ComputerSystem).UserName)"
+          query user 2>&1 | Out-Host
+          Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$PWD\scripts\ci\input-probe.ps1"
+          for ($i = 0; $i -lt 30 -and -not (Select-String -Quiet -Path "$env:PUBLIC\lservice-probe.log" -Pattern '^shown' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          Get-Content "$env:PUBLIC\lservice-probe.log"
+          cd web
+          npm ci
+          npx playwright test -c playwright.windows.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: windows-e2e
+          path: |
+            web/playwright-report-windows
+            web/test-results-windows
+            C:/ProgramData/LService/logs
+          if-no-files-found: ignore
+      - name: Self-update the installed service in place, then uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Wait-Health { for ($i = 0; $i -lt 60; $i++) { try { return Invoke-RestMethod http://127.0.0.1:7820/api/health } catch { Start-Sleep 1 } }; throw 'the service did not answer on 127.0.0.1:7820' }
           # self-update in place: a fake signed release, the installed exe replaced while the service runs it
           $exe = "$env:ProgramFiles\LService\lservice.exe"
           $rel = "$env:RUNNER_TEMP\rel"; $upd = "$env:RUNNER_TEMP\upd"

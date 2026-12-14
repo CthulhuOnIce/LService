@@ -5,3 +5,6 @@ e2e/.env.json
 e2e/.pid
 playwright-report/
 test-results/
+e2e-windows/.state.json
+playwright-report-windows/
+test-results-windows/
