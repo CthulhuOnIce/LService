@@ -41,6 +41,8 @@ If you use the bare `.exe`, run `lservice service install` from an elevated prom
 
 ### Linux
 
+Needs PulseAudio's client library, which desktop installs already have (on a minimal system: `sudo apt install libpulse0`, or `pulseaudio-libs` on Fedora).
+
 ```sh
 sudo install lservice-linux-x86_64 /usr/local/bin/lservice
 sudo lservice service install       # system service: every X session, root shells
@@ -93,7 +95,7 @@ cd web && npm ci && npm run build && cd ..
 cargo build --release          # binary: target/release/lservice
 ```
 
-Linux needs `libpulse-dev libasound2-dev libopus-dev libxcb1-dev cmake`. See [docs/development.md](docs/development.md).
+Linux needs `libpulse-dev libasound2-dev libxcb1-dev cmake` (libopus is built from source and linked statically). See [docs/development.md](docs/development.md).
 
 ## License
 

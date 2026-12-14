@@ -116,5 +116,7 @@ jobs:
           printf 'pw\npw\n' | minisign -G -p key.pub -s key.sec
           for f in dist/lservice-*; do printf '%s\n' pw | minisign -S -s key.sec -m "$f"; done
           for f in dist/lservice-*[!g]; do minisign -Vm "$f" -p key.pub; done
-          chmod +x dist/lservice-linux-x86_64 && dist/lservice-linux-x86_64 --version
+          # the Linux binary starts on a bare Debian with only the documented runtime package
+          chmod +x dist/lservice-linux-x86_64
+          docker run --rm -v "$PWD/dist:/d:ro" debian:stable-slim sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends libpulse0 >/dev/null && /d/lservice-linux-x86_64 --version'
           file dist/lservice-macos-x86_64 | grep -q x86_64 && file dist/lservice-macos-aarch64 | grep -q arm64

@@ -26,7 +26,7 @@ Useful environment variables:
 | `LSERVICE_NO_HW=1` | Skip hardware encoders. |
 | `RUST_LOG=debug` | More logging. |
 
-Linux packages: `libpulse-dev libasound2-dev libopus-dev libxcb1-dev cmake`. To test a real X desktop headless, use `Xvfb :55 -screen 0 1920x1080x24 &` and `DISPLAY=:55 cargo run -- run`.
+Linux packages: `libpulse-dev libasound2-dev libxcb1-dev cmake` (libopus is built from source and linked statically; see `.cargo/config.toml`). To test a real X desktop headless, use `Xvfb :55 -screen 0 1920x1080x24 &` and `DISPLAY=:55 cargo run -- run`.
 
 ## Tests
 

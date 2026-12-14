@@ -1,3 +1,8 @@
 [env]
 # libopus (bundled by audiopus_sys) declares an old cmake_minimum_required that CMake 4 rejects.
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+# Build the bundled libopus and link it statically everywhere, so release binaries don't need
+# libopus installed (on Linux the build script would otherwise link the system's libopus.so).
+# The script doesn't re-run when these change: after changing them, `cargo clean -p audiopus_sys`.
+LIBOPUS_STATIC = "1"
+LIBOPUS_NO_PKG = "1"
