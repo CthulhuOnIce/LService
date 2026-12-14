@@ -128,9 +128,8 @@ jobs:
           $text = ($w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join "`n"
           Write-Host $text
           if ($text -notmatch [regex]::Escape($code)) { throw "the setup dialog does not show the claim code $code" }
-          $isButton = New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-          $cancel = $w.FindFirst('Descendants', (New-Object Windows.Automation.AndCondition($isButton, (New-Object Windows.Automation.PropertyCondition($A::NameProperty, 'Cancel')))))
-          $cancel.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          # closing a message box is the same as Cancel
+          $w.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
           if (-not $dlg.WaitForExit(15000)) { throw 'the setup dialog did not close' }
           cd web
           npm ci
