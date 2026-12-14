@@ -531,6 +531,8 @@
             <button class="btn ghost sm" onclick={checkUpdate}><RefreshCw size={15} /> Check again</button>
             <label class="sw-row"><span><b>Check for updates automatically</b><small class="dim">Updates are signed; LService refuses any that don’t verify.</small></span><input type="checkbox" class="switch" bind:checked={cfg.updates.check} /></label>
             <label class="f"><span>Release repository</span><input class="input mono" bind:value={cfg.updates.repo} /></label>
+            <label class="f"><span>Release server API <small class="dim">GitHub, or a Gitea/Forgejo mirror’s <code>/api/v1</code></small></span><input class="input mono" placeholder="https://api.github.com" bind:value={cfg.updates.api} /></label>
+            <label class="f"><span>Signing public key <small class="dim">Leave empty to use the key built into this release</small></span><input class="input mono" placeholder="RWQ…" bind:value={cfg.updates.pubkey} /></label>
           </div>
         {:else if sec === 'audit'}
           <h2>Activity log</h2>

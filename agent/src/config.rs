@@ -83,6 +83,9 @@ pub struct TlsConfig {
 pub struct UpdateConfig {
     pub check: bool,
     pub repo: String,
+    /// GitHub-compatible API base: `https://api.github.com`, or e.g. `https://git.example.com/api/v1`
+    /// for a Gitea/Forgejo mirror. Releases come from `{api}/repos/{repo}/releases/latest`.
+    pub api: String,
     /// minisign public key used to verify release assets.
     pub pubkey: String,
 }
@@ -131,7 +134,7 @@ impl Default for TerminalConfig {
 }
 impl Default for UpdateConfig {
     fn default() -> Self {
-        Self { check: true, repo: "CthulhuOnIce/LService".into(), pubkey: String::new() }
+        Self { check: true, repo: "CthulhuOnIce/LService".into(), api: "https://api.github.com".into(), pubkey: String::new() }
     }
 }
 

@@ -40,7 +40,8 @@ fn client() -> Result<reqwest::Client> {
 }
 
 pub async fn check(cfg: &UpdateConfig) -> Result<UpdateInfo> {
-    check_at("https://api.github.com", cfg).await
+    let api = cfg.api.trim().trim_end_matches('/');
+    check_at(if api.is_empty() { "https://api.github.com" } else { api }, cfg).await
 }
 
 /// Ask a GitHub-compatible API (`{api}/repos/{repo}/releases/latest`) for the latest release.
@@ -109,6 +110,14 @@ pub async fn install_to(exe: &std::path::Path, cfg: &UpdateConfig, info: &Update
     Ok(())
 }
 
+/// Remove the binary an earlier update moved aside. It can't be deleted while the old
+/// process runs (Windows), so this happens on the next start.
+pub fn cleanup_old() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::remove_file(exe.with_extension("old"));
+    }
+}
+
 /// Exit so the service manager starts the new binary.
 pub fn restart_self() {
     std::thread::spawn(|| {
@@ -174,8 +183,8 @@ mod tests {
         let new_bin = b"#!new lservice build".to_vec();
         let (pubkey, sig) = signed(&new_bin);
         let base = serve(new_bin.clone(), sig).await;
-        let cfg = UpdateConfig { check: true, repo: "me/lservice".into(), pubkey };
-        let info = check_at(&base, &cfg).await.unwrap();
+        let cfg = UpdateConfig { repo: "me/lservice".into(), api: base.clone(), pubkey, ..Default::default() };
+        let info = check(&cfg).await.unwrap();
         assert!(info.newer);
         assert_eq!(info.latest, "99.0.0");
         assert_eq!(info.current, env!("CARGO_PKG_VERSION"));
@@ -199,7 +208,7 @@ mod tests {
         let (_, sig) = signed(&new_bin);
         let (other_key, _) = signed(b"x");
         let base = serve(new_bin, sig).await;
-        let cfg = UpdateConfig { check: true, repo: "me/lservice".into(), pubkey: other_key };
+        let cfg = UpdateConfig { repo: "me/lservice".into(), pubkey: other_key, ..Default::default() };
         let info = check_at(&base, &cfg).await.unwrap();
         let d = tempfile::tempdir().unwrap();
         let exe = d.path().join("lservice");
@@ -214,7 +223,7 @@ mod tests {
     async fn refuses_without_a_key() {
         let (_, sig) = signed(b"bin");
         let base = serve(b"bin".to_vec(), sig).await;
-        let cfg = UpdateConfig { check: true, repo: "me/lservice".into(), pubkey: String::new() };
+        let cfg = UpdateConfig { repo: "me/lservice".into(), pubkey: String::new(), ..Default::default() };
         let info = check_at(&base, &cfg).await.unwrap();
         if BUILTIN_PUBKEY.is_none() {
             let d = tempfile::tempdir().unwrap();

@@ -72,6 +72,7 @@ pub fn router(st: Shared) -> Router {
 }
 
 pub fn run_blocking(data_dir: PathBuf, bind: Option<String>, port: Option<u16>, shutdown: Option<tokio::sync::oneshot::Receiver<()>>) -> anyhow::Result<()> {
+    crate::update::cleanup_old();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(4).thread_name("lservice").build()?;
     rt.block_on(serve(data_dir, bind, port, shutdown))
 }

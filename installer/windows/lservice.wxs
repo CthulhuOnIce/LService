@@ -19,6 +19,9 @@
       <Directory Id="INSTALLFOLDER" Name="LService">
         <Component Id="MainExe" Guid="3b9d7f52-1c6e-4a8b-b0f4-7e2c5d9a1b63" Bitness="always64">
           <File Id="LServiceExe" Source="$(var.Exe)" Name="lservice.exe" KeyPath="yes" />
+          <!-- Left by self-update: the previous binary (removed on the next start) and a partial download. -->
+          <RemoveFile Id="RemoveOldExe" Name="lservice.old" On="uninstall" />
+          <RemoveFile Id="RemoveNewExe" Name="lservice.new" On="uninstall" />
           <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
         </Component>
         <Component Id="License" Guid="a4e1c7d2-8f3b-4c96-9e15-6b2d0f8a7c34" Bitness="always64">

@@ -106,6 +106,38 @@ jobs:
           Start-Sleep 5
           Wait-Health
           if ((Get-CimInstance Win32_Service -Filter "Name='LService'").ProcessId -eq $svcPid) { throw 'the service was not restarted' }
+          # self-update in place: a fake signed release, the installed exe replaced while the service runs it
+          $exe = "$env:ProgramFiles\LService\lservice.exe"
+          $rel = "$env:RUNNER_TEMP\rel"; $upd = "$env:RUNNER_TEMP\upd"
+          New-Item -ItemType Directory -Force "$rel\dl", "$rel\repos\ci\lservice\releases", $upd | Out-Null
+          $asset = "$rel\dl\lservice-windows-x86_64.exe"
+          Copy-Item $exe $asset
+          [IO.File]::AppendAllText($asset, "ci-update-$(Get-Random)")
+          $pub = (cargo run -q --manifest-path agent/Cargo.toml --example ci_sign -- $asset | Select-Object -Last 1).Trim()
+          $base = 'http://127.0.0.1:8765'
+          @{ tag_name = 'v99.0.0'; body = 'ci'; html_url = "$base/"; assets = @(
+              @{ name = 'lservice-windows-x86_64.exe'; browser_download_url = "$base/dl/lservice-windows-x86_64.exe" },
+              @{ name = 'lservice-windows-x86_64.exe.minisig'; browser_download_url = "$base/dl/lservice-windows-x86_64.exe.minisig" }) } |
+            ConvertTo-Json -Depth 4 | Set-Content -Encoding ascii "$rel\repos\ci\lservice\releases\latest"
+          "[updates]`ncheck = false`nrepo = `"ci/lservice`"`napi = `"$base`"`npubkey = `"$pub`"`n" | Set-Content -Encoding ascii "$upd\config.toml"
+          $srv = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $rel -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          $before = (Get-FileHash $exe).Hash
+          # a download that doesn't match its signature is refused and nothing changes
+          $good = "$env:RUNNER_TEMP\good.exe"; Copy-Item $asset $good
+          [IO.File]::AppendAllText($asset, 'X')
+          & $exe --data-dir $upd update; if ($LASTEXITCODE -eq 0) { throw 'a tampered update was installed' }
+          if ((Get-FileHash $exe).Hash -ne $before) { throw 'the exe changed after a refused update' }
+          Copy-Item $good $asset -Force
+          & $exe --data-dir $upd update; if ($LASTEXITCODE -ne 0) { throw "update exited with $LASTEXITCODE" }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash $good).Hash) { throw 'the installed exe was not replaced' }
+          if (-not (Test-Path "$env:ProgramFiles\LService\lservice.old")) { throw 'the previous exe was not kept aside' }
+          Restart-Service LService
+          Wait-Health
+          if ((Get-CimInstance Win32_Service -Filter "Name='LService'").PathName -notmatch 'lservice.exe') { throw 'service path changed' }
+          Start-Sleep 2
+          if (Test-Path "$env:ProgramFiles\LService\lservice.old") { throw 'the previous exe was not cleaned up on restart' }
+          Stop-Process -Id $srv.Id -Force
           $p = Start-Process msiexec -ArgumentList '/x', 'LService-ci.msi', '/qn', '/l*v', "$env:RUNNER_TEMP\msi-uninstall.log" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\msi-uninstall.log" -Tail 100; throw "msiexec /x exited with $($p.ExitCode)" }
           if (Get-Service LService -ErrorAction SilentlyContinue) { throw 'service is still registered after uninstall' }
@@ -124,6 +156,31 @@ jobs:
           sleep 4
           health
           [ "$(systemctl show -p MainPID --value lservice)" != "$pid" ]
+          # self-update in place, signed with the minisign tool and a password-protected key as release.yml does
+          sudo apt-get install -y -q minisign
+          rel="$RUNNER_TEMP/rel"; upd="$RUNNER_TEMP/upd"; base=http://127.0.0.1:8765
+          mkdir -p "$rel/dl" "$rel/repos/ci/lservice/releases" "$upd"
+          printf 'pw\npw\n' | minisign -G -p "$RUNNER_TEMP/key.pub" -s "$RUNNER_TEMP/key.sec"
+          cp "$exe" "$RUNNER_TEMP/good"; printf 'ci-update-%s' "$RANDOM" >> "$RUNNER_TEMP/good"
+          cp "$RUNNER_TEMP/good" "$rel/dl/lservice-linux-x86_64"
+          for f in "$rel"/dl/lservice-*; do printf '%s\n' pw | minisign -S -s "$RUNNER_TEMP/key.sec" -m "$f"; done
+          printf '{"tag_name":"v99.0.0","body":"ci","html_url":"%s/","assets":[{"name":"lservice-linux-x86_64","browser_download_url":"%s/dl/lservice-linux-x86_64"},{"name":"lservice-linux-x86_64.minisig","browser_download_url":"%s/dl/lservice-linux-x86_64.minisig"}]}' "$base" "$base" "$base" > "$rel/repos/ci/lservice/releases/latest"
+          printf '[updates]\ncheck = false\nrepo = "ci/lservice"\napi = "%s"\npubkey = "%s"\n' "$base" "$(tail -1 "$RUNNER_TEMP/key.pub")" > "$upd/config.toml"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$rel" & srv=$!
+          sleep 2
+          before=$(sha256sum < "$exe")
+          printf X >> "$rel/dl/lservice-linux-x86_64"
+          ! sudo "$exe" --data-dir "$upd" update
+          [ "$(sha256sum < "$exe")" = "$before" ]
+          cp "$RUNNER_TEMP/good" "$rel/dl/lservice-linux-x86_64"
+          sudo "$exe" --data-dir "$upd" update
+          cmp "$exe" "$RUNNER_TEMP/good"
+          test -e "${exe}.old"
+          sudo systemctl restart lservice
+          health
+          sleep 2
+          test ! -e "${exe}.old"
+          kill $srv
           sudo "$exe" --data-dir /var/lib/lservice-ci service uninstall
           test ! -e /etc/systemd/system/lservice.service
           sleep 2

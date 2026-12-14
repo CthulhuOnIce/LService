@@ -74,7 +74,7 @@ On every OS, `lservice setup` shows the address and claim code again and (re)con
   - security settings;
   - saving apps that run privileged steps or accept webhooks.
 - **Audit log:** everything sensitive is recorded in the log you can view in Settings.
-- **Updates:** downloaded from GitHub releases and installed only if their minisign signature matches the key built into the binary.
+- **Updates:** downloaded from GitHub releases (or a Gitea/Forgejo mirror: Settings → Updates → Release server API) and installed only if their minisign signature matches the key built into the binary, or the one set in Settings.
 
 More in [docs/security.md](docs/security.md).
 

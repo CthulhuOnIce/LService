@@ -57,6 +57,9 @@ Uninstalling stops and removes the service and the firewall rules, and keeps you
 | After the service process is killed, the SCM restarts it (self-update relies on this) | CI on `windows-latest` |
 | Uninstalling removes the service, the program and the firewall rules | CI on `windows-latest` |
 | Self-update: a release is found, downloaded, checked against its minisign signature and swapped in; a build signed by another key, or no key, is refused | Unit tests on all three OSes, against a local fake release server |
+| Self-update of the installed service: `lservice.exe update` replaces `C:\Program Files\LService\lservice.exe` while the service is running it, a tampered download is refused with the exe untouched, the service comes back on the new binary after a restart and deletes `lservice.old` | CI on `windows-latest` (MSI install, fake signed release) |
+| The same on Linux under systemd, with the release signed by the `minisign` tool and a password-protected key exactly as `release.yml` signs | CI on `ubuntu-latest` |
+| The release build: all four binaries and the MSI build from `release.yml` (manual run, nothing published) | See the release dry run below |
 | The same install, restart and uninstall checks for a systemd system service (Linux) and a LaunchAgent (macOS) | CI on `ubuntu-latest` and `macos-latest` |
 | Session-user processes, DXGI capture, `SendInput`, hardware encoders, `SendSAS`, privacy mode, `tscon`, the setup dialog | **Not yet verified on real hardware.** Use the checklist below. |
 
