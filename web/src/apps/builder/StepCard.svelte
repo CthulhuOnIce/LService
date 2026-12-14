@@ -88,7 +88,7 @@
                 {#each builtinApps as a}<option value={a.id}>{a.name}</option>{/each}
               </select>
             {:else if f.kind === 'toggle'}
-              <span class="switch"><input type="checkbox" bind:checked={step[f.key]} /><span></span></span>
+              <input type="checkbox" class="switch" bind:checked={step[f.key]} />
             {:else if f.kind === 'code'}
               <textarea class="input code" rows="6" bind:value={step[f.key]} spellcheck="false" autocapitalize="off" placeholder={f.placeholder}></textarea>
             {:else if f.kind === 'textarea'}

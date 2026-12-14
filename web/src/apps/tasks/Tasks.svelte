@@ -573,7 +573,7 @@
               <span class="dim small ellipsis mono" title={s.command}>{s.command}</span>
               <span class="dim small">{s.location}</span>
             </div>
-            <label class="switch" title={s.enabled ? 'Enabled' : 'Disabled'}><input type="checkbox" checked={s.enabled} onchange={(e) => setStartup(s, (e.currentTarget as HTMLInputElement).checked)} /><span></span></label>
+            <input type="checkbox" class="switch" aria-label="Start {s.name} at sign-in" title={s.enabled ? 'Enabled' : 'Disabled'} checked={s.enabled} onchange={(e) => setStartup(s, (e.currentTarget as HTMLInputElement).checked)} />
           </div>
         {/each}
       {/if}
