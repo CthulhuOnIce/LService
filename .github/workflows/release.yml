@@ -41,7 +41,7 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: lservice-windows-x86_64.exe, bin: lservice.exe }
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: lservice-linux-x86_64, bin: lservice }
           - { os: macos-latest, target: aarch64-apple-darwin, asset: lservice-macos-aarch64, bin: lservice }
-          - { os: macos-13, target: x86_64-apple-darwin, asset: lservice-macos-x86_64, bin: lservice }
+          - { os: macos-latest, target: x86_64-apple-darwin, asset: lservice-macos-x86_64, bin: lservice }
     runs-on: ${{ matrix.os }}
     env:
       LSERVICE_UPDATE_PUBKEY: ${{ secrets.MINISIGN_PUBLIC_KEY }}
@@ -99,3 +99,22 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+  # Manual runs: check every asset was built and signs/verifies the way the publish job signs.
+  check:
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: All assets present, signed and verified as publish would
+        run: |
+          ls -l dist
+          for f in lservice-windows-x86_64.exe lservice-linux-x86_64 lservice-macos-aarch64 lservice-macos-x86_64 "LService-${{ inputs.version }}-x64.msi"; do test -s "dist/$f"; done
+          sudo apt-get install -y -q minisign
+          printf 'pw\npw\n' | minisign -G -p key.pub -s key.sec
+          for f in dist/lservice-*; do printf '%s\n' pw | minisign -S -s key.sec -m "$f"; done
+          for f in dist/lservice-*[!g]; do minisign -Vm "$f" -p key.pub; done
+          chmod +x dist/lservice-linux-x86_64 && dist/lservice-linux-x86_64 --version
+          file dist/lservice-macos-x86_64 | grep -q x86_64 && file dist/lservice-macos-aarch64 | grep -q arm64
