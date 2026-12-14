@@ -1,7 +1,9 @@
 //! Desktop audio: Linux PulseAudio/PipeWire monitor source, Windows WASAPI loopback (cpal).
 //! Encoded to Opus (20 ms, 48 kHz stereo); PCM if built without Opus.
 use super::proto;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(any(target_os = "linux", windows))]
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 pub const RATE: u32 = 48_000;
