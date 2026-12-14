@@ -362,3 +362,20 @@ test('editor opens a large file read-only, a page at a time', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(errors).toEqual([]);
 });
+
+test('editor folder tree opens files and expands folders', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  writeFileSync(join(work, 'sub', 'inner.txt'), 'inside\n');
+  writeFileSync(join(work, 'tree-a.txt'), 'a\n');
+  await page.goto('/#/editor?path=' + encodeURIComponent(join(work, 'tree-a.txt')));
+  await expect(page.locator('.cm-content')).toContainText('a');
+  await page.getByRole('button', { name: 'Folder', exact: true }).click();
+  const tree = page.getByRole('tree');
+  await tree.getByRole('treeitem', { name: 'sub' }).click();
+  await tree.getByRole('treeitem', { name: 'inner.txt' }).click();
+  await expect(page.getByRole('tab', { name: /inner\.txt/ })).toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('inside');
+  await expect(tree.getByRole('treeitem', { name: 'inner.txt' })).toHaveAttribute('aria-selected', 'true');
+  expect(errors).toEqual([]);
+});

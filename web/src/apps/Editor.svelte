@@ -10,12 +10,13 @@
   import { builtinApps } from '../lib/apps';
   import type { MenuItem } from '../components/Menu.svelte';
   import { comp, createState, findLanguage, themeExt, fontExt, indentExt, languageNames, languageByName, EditorView, EditorState, type Prefs } from './editor/cm';
-  import { undo, redo, selectAll, cursorCharLeft, cursorCharRight, cursorLineUp, cursorLineDown, cursorLineBoundaryBackward, cursorLineBoundaryForward, selectCharLeft, selectCharRight, selectLineUp, selectLineDown, selectLineBoundaryBackward, selectLineBoundaryForward } from '@codemirror/commands';
+  import { undo, redo, selectAll, indentLess, cursorCharLeft, cursorCharRight, cursorLineUp, cursorLineDown, cursorLineBoundaryBackward, cursorLineBoundaryForward, selectCharLeft, selectCharRight, selectLineUp, selectLineDown, selectLineBoundaryBackward, selectLineBoundaryForward } from '@codemirror/commands';
   import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
   import { Text } from '@codemirror/state';
   import { getDraft, putDraft, deleteDraft, debounced } from './editor/drafts';
   import { remember, splitPath } from '../lib/recent.svelte';
-  import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from '@lucide/svelte';
+  import { Save, X, FolderOpen, FilePlus, Search, WrapText, MoreVertical, Undo2, Redo2, ShieldAlert, Circle, ZoomIn, ZoomOut, FileCode, TriangleAlert, ArrowRightToLine, RefreshCw, Hash, Lock, FolderTree, IndentDecrease, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from '@lucide/svelte';
+  import FileTree from './editor/FileTree.svelte';
 
   const P = pane();
   const { route, go, replaceRoute } = P;
@@ -85,6 +86,34 @@
   }
 
   // ---------- opening ----------
+  // ---------- folder tree ----------
+  const savedTree = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('ls.ed.tree') ?? 'null');
+    } catch {
+      return null;
+    }
+  })();
+  let tree = $state<{ open: boolean; root: string }>({ open: savedTree?.open ?? false, root: savedTree?.root ?? '' });
+  $effect(() => localStorage.setItem('ls.ed.tree', JSON.stringify(tree)));
+  const parentOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '') || (p.startsWith('/') ? '/' : p);
+  // with no folder chosen, the tree shows the active file's folder
+  const treeRoot = $derived(tree.root || (active ? parentOf(active.path) : ''));
+  // on a phone the tree is a drawer over the editor
+  let treeDrawer = $state(false);
+  const treeShown = $derived(!!treeRoot && (P.narrow ? treeDrawer : tree.open));
+  function toggleTree() {
+    if (P.narrow) treeDrawer = !treeDrawer;
+    else tree.open = !tree.open;
+  }
+  async function openFolderDialog() {
+    const p = await promptDialog('Show folder', treeRoot, { ok: 'Show', placeholder: 'Full path to a folder' });
+    if (!p) return;
+    tree.root = p.trim().replace(/^"(.*)"$/, '$1');
+    if (P.narrow) treeDrawer = true;
+    else tree.open = true;
+  }
+
   async function openPath(path: string, elevated = false, activate = true) {
     const existing = tabs.find((t) => t.path === path);
     if (existing) {
@@ -453,6 +482,7 @@
     const t = active;
     const items: MenuItem[] = [
       { label: 'Open file…', icon: FolderOpen, run: openDialog },
+      { label: 'Show folder…', icon: FolderTree, run: openFolderDialog },
       { label: 'New file…', icon: FilePlus, run: newFile },
       ...(t
         ? [
@@ -541,8 +571,30 @@
         <span class="lbl">Save</span>
       </button>
     {/if}
+    {#if treeRoot}
+      <button class="btn ghost icon" class:on={treeShown} aria-label="Folder" title="Folder" aria-pressed={treeShown} onclick={toggleTree}><FolderTree size={18} /></button>
+    {/if}
     <button class="btn ghost icon" aria-label="More" title="More" onclick={moreMenu}><MoreVertical size={18} /></button>
   </AppBar>
+
+  <div class="ebody">
+  {#if treeShown}
+    {#if P.narrow}<button class="scrim" aria-label="Close folder" onclick={() => (treeDrawer = false)}></button>{/if}
+    <div class="treewrap" class:drawer={P.narrow}>
+      <FileTree
+        root={treeRoot}
+        active={active?.path}
+        elevated={active?.elevated}
+        onopen={(p) => {
+          openPath(p, active?.elevated ?? false);
+          treeDrawer = false;
+        }}
+        onroot={(p) => (tree.root = p)}
+        onclose={() => (P.narrow ? (treeDrawer = false) : (tree.open = false))}
+      />
+    </div>
+  {/if}
+  <div class="ecol">
 
   {#if tabs.length}
     <div class="tabs" role="tablist">
@@ -612,6 +664,8 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="keys" role="toolbar" aria-label="Editing keys" tabindex="-1" onpointerdown={(e) => e.preventDefault()}>
         <button onclick={() => insert('\t'.replace('\t', ' '.repeat(prefs.tabSize)))}>Tab</button>
+        <button aria-label="Outdent" onclick={run(indentLess)}><IndentDecrease size={16} /></button>
+        <button aria-label="Find" onclick={toggleSearch}><Search size={16} /></button>
         <button aria-label="Undo" onclick={run(undo)}><Undo2 size={16} /></button>
         <button aria-label="Redo" onclick={run(redo)}><Redo2 size={16} /></button>
         <button class:on={selMode} aria-pressed={selMode} onclick={() => (selMode = !selMode)}>Select</button>
@@ -636,6 +690,8 @@
       <button onclick={langMenu} title="Language">{active.lang}</button>
     </footer>
   {/if}
+  </div>
+  </div>
 </div>
 
 {#if conflict}
@@ -656,6 +712,44 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+  }
+  .ebody {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    position: relative;
+  }
+  .ecol {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .treewrap {
+    display: flex;
+    min-height: 0;
+  }
+  .treewrap.drawer {
+    position: absolute;
+    z-index: 30;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(300px, 84%);
+    box-shadow: var(--shadow);
+  }
+  .treewrap.drawer :global(.tree) {
+    width: 100%;
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    border: 0;
+    background: rgba(0, 0, 0, 0.35);
+  }
+  :global(.bar) .btn.on {
+    color: var(--accent);
   }
   .tabs {
     flex: none;
