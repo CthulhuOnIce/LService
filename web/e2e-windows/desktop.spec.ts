@@ -110,7 +110,7 @@ test('remote desktop shows the real screen and input reaches the session', async
 async function terminalWhoami(page: Page, menu: string | null, args: string, out: string) {
   rmSync(out, { force: true });
   await page.goto('/#/terminal');
-  await expect(page.locator('.xterm').first()).toBeVisible();
+  await expect(page.locator('.xterm:visible').first()).toBeVisible();
   if (menu) {
     await page.getByRole('button', { name: 'Choose shell' }).click();
     await page.getByRole('menuitem', { name: menu }).click();

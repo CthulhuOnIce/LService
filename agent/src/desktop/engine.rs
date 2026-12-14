@@ -507,6 +507,13 @@ impl Desktop {
                     v.send_text(json!({ "t": "capture_error", "error": s.error }));
                 }
             }
+            // every 2 s, also while the screen is still (0 fps)
+            if stats.2.elapsed() > Duration::from_secs(2) {
+                let secs = stats.2.elapsed().as_secs_f64();
+                let rtt = rtts.iter().sum::<f64>() / rtts.len().max(1) as f64;
+                v.send_text(json!({ "t": "stats", "fps": (stats.0 as f64 / secs).round(), "kbps": (stats.1 as f64 * 8.0 / secs / 1000.0).round(), "enc_ms": (stats.3 / stats.0.max(1) as f64 * 10.0).round() / 10.0, "rtt": rtt.round(), "bitrate": bitrate / 1000, "codec": codec, "encoder": encoder.as_ref().map(|e| e.name()) }));
+                stats = (0, 0, Instant::now(), 0.0);
+            }
             let frame = match next {
                 Some((g, f)) => {
                     gen = g;
@@ -567,12 +574,6 @@ impl Desktop {
             inflight.push_back((seq, Instant::now()));
             if v.out.blocking_send(OutMsg::Bin(msg)).is_err() {
                 break;
-            }
-            if stats.2.elapsed() > Duration::from_secs(2) {
-                let secs = stats.2.elapsed().as_secs_f64();
-                let rtt = rtts.iter().sum::<f64>() / rtts.len().max(1) as f64;
-                v.send_text(json!({ "t": "stats", "fps": (stats.0 as f64 / secs).round(), "kbps": (stats.1 as f64 * 8.0 / secs / 1000.0).round(), "enc_ms": (stats.3 / stats.0.max(1) as f64 * 10.0).round() / 10.0, "rtt": rtt.round(), "bitrate": bitrate / 1000, "codec": codec, "encoder": encoder.as_ref().map(|e| e.name()) }));
-                stats = (0, 0, Instant::now(), 0.0);
             }
             // adaptive bitrate
             if p.adaptive && last_adapt.elapsed() > Duration::from_secs(3) && rtts.len() >= 10 {
