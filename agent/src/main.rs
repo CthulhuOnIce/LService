@@ -8,7 +8,7 @@
 // Platform code returns early under #[cfg]; the fallbacks after it are unreachable on some OSes.
 #![allow(unreachable_code, unused_attributes)]
 // Helpers used by only some OS backends are dead code on the others.
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#![allow(dead_code)]
 mod actions;
 mod api;
 mod auth;

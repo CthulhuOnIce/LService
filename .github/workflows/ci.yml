@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  web:
+    name: Web (check, unit tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run check
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+  agent:
+    name: Agent (${{ matrix.os }})
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse-dev libasound2-dev libopus-dev libxcb1-dev cmake
+      - run: cargo clippy --locked --all-targets -- -D warnings -A clippy::too_many_arguments -A clippy::result_large_err -A clippy::collapsible_if -A clippy::needless_return
+      - run: cargo test --locked
+      - name: Smoke test (server starts, serves the UI and the API)
+        shell: bash
+        env:
+          LSERVICE_FAKE_DESKTOP: "1"
+        run: |
+          cargo build --locked
+          exe=target/debug/lservice
+          [ "$RUNNER_OS" = "Windows" ] && exe=target/debug/lservice.exe
+          data="$RUNNER_TEMP/lsdata"
+          "$exe" --data-dir "$data" run --port 7891 > "$RUNNER_TEMP/agent.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:7891/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:7891/ | grep -qi "<html"
+          curl -fsS http://127.0.0.1:7891/api/health
+          "$exe" --data-dir "$data" claim-code
+      - name: Agent log
+        if: always()
+        shell: bash
+        run: cat "$RUNNER_TEMP/agent.log" || true
+
+  e2e:
+    name: End-to-end (Playwright, Linux)
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpulse-dev libasound2-dev libopus-dev libxcb1-dev cmake
+      - run: cargo build --locked
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npx playwright test --trace off
+        working-directory: web
+        env:
+          LSERVICE_BIN: ${{ github.workspace }}/target/debug/lservice
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: web/playwright-report

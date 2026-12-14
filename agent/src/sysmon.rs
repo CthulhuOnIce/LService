@@ -443,7 +443,7 @@ pub fn list_services() -> anyhow::Result<Vec<ServiceInfo>> {
             }
             out.push(ServiceInfo { display: name.trim_end_matches(".service").to_string(), description: String::new(), state: "stopped".into(), start: map_systemd_start(&s), name, pid: None });
         }
-        out.sort_by(|a, b| a.display.to_lowercase().cmp(&b.display.to_lowercase()));
+        out.sort_by_key(|a| a.display.to_lowercase());
         return Ok(out);
     }
     #[cfg(target_os = "macos")]

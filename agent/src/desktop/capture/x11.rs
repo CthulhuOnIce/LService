@@ -197,7 +197,7 @@ impl Capturer for X11Capture {
                     let mut rgba = Vec::with_capacity(img.cursor_image.len() * 4);
                     for px in &img.cursor_image {
                         let a = (px >> 24) & 0xff;
-                        let un = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) as u8 };
+                        let un = |c: u32| (c * 255 + a / 2).checked_div(a).map(|v| v.min(255) as u8).unwrap_or(0);
                         rgba.extend_from_slice(&[un((px >> 16) & 0xff), un((px >> 8) & 0xff), un(px & 0xff), a as u8]);
                     }
                     self.shape = Some(CursorShape { id: img.cursor_serial, width: img.width as u32, height: img.height as u32, hot_x: img.xhot as u32, hot_y: img.yhot as u32, rgba });

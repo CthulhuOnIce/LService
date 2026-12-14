@@ -1,0 +1,112 @@
+import { test, expect } from '@playwright/test';
+import { api, env, watchErrors } from './env';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+test('home shows the built-in apps', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  for (const id of ['desktop', 'terminal', 'files', 'editor', 'tasks', 'apps', 'settings']) {
+    await expect(page.locator(`a.tile[href="#/${id}"]`)).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('terminal runs a command', async ({ page }) => {
+  test.skip(process.platform === 'win32', 'shell differs');
+  const errors = watchErrors(page);
+  const out = join(env().work, 'from-terminal.txt');
+  await page.goto('/#/terminal');
+  const term = page.locator('.xterm').first();
+  await expect(term).toBeVisible();
+  await term.click();
+  // The terminal draws on a canvas, so check the command's effect instead of the pixels.
+  await page.keyboard.type(`echo e2e-$((40+2)) > '${out}'\n`);
+  await expect.poll(() => { try { return readFileSync(out, 'utf8'); } catch { return ''; } }).toContain('e2e-42');
+  expect(errors).toEqual([]);
+});
+
+test('files lists, creates and renames', async ({ page }) => {
+  const { work } = env();
+  const errors = watchErrors(page);
+  await page.goto('/#/files?path=' + encodeURIComponent(work));
+  await expect(page.locator('.item', { hasText: 'hello.txt' })).toBeVisible();
+  await expect(page.locator('.item', { hasText: 'sub' })).toBeVisible();
+  await page.locator('.item', { hasText: 'hello.txt' }).click();
+  await page.keyboard.press('F2');
+  const box = page.getByRole('dialog', { name: 'Rename' }).getByRole('textbox');
+  await box.fill('renamed.txt');
+  await box.press('Enter');
+  await expect(page.locator('.item', { hasText: 'renamed.txt' })).toBeVisible();
+  const r = await api(page, 'GET', '/api/fs/list?path=' + encodeURIComponent(work));
+  expect(JSON.stringify(r.json)).toContain('renamed.txt');
+  expect(errors).toEqual([]);
+});
+
+test('editor saves a file', async ({ page }) => {
+  const { work } = env();
+  const errors = watchErrors(page);
+  const file = join(work, 'edit-me.txt');
+  await page.goto('/');
+  const created = await page.evaluate(async (path) => {
+    const r = await fetch('/api/fs/newfile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+    return r.status;
+  }, file);
+  expect(created).toBeLessThan(300);
+  await page.goto('/#/editor?path=' + encodeURIComponent(file));
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.type('saved by playwright');
+  await page.keyboard.press('Control+S');
+  await expect.poll(() => readFileSync(file, 'utf8')).toContain('saved by playwright');
+  expect(errors).toEqual([]);
+});
+
+test('tasks shows processes and performance', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/tasks/processes');
+  await expect(page.locator('tbody tr').first()).toBeVisible();
+  await page.goto('/#/tasks/performance');
+  await expect(page.locator('svg').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('action app runs and shows output', async ({ page }) => {
+  test.skip(process.platform === 'win32', 'uses sh');
+  await page.goto('/');
+  const yaml = 'name: E2E echo\nsteps:\n  - type: command\n    shell: sh\n    script: echo "action says $LS_INPUT_WHO"\noutput: panel\ninputs:\n  - id: who\n    label: Who\n    type: text\n';
+  const r = await api(page, 'POST', '/api/apps', { yaml });
+  expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
+  await page.goto('/');
+  await page.locator('button.tile', { hasText: 'E2E echo' }).click();
+  await page.getByLabel('Who').fill('playwright');
+  await page.getByRole('button', { name: /^Run/ }).click();
+  await expect(page.getByText('action says playwright')).toBeVisible();
+});
+
+test('remote desktop streams the synthetic screen and switches displays', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/desktop');
+  const screen = page.locator('.screen');
+  await expect(screen).toBeVisible();
+  // the viewer reports which display it shows; switching to "All" with the keyboard shortcut
+  const disp = page.locator('button.disp');
+  await expect(disp).toBeVisible();
+  await screen.click({ position: { x: 300, y: 200 } });
+  await page.keyboard.press('Control+Alt+0');
+  await expect(disp).toContainText(/All/i);
+  await page.keyboard.press('Control+Alt+1');
+  await expect(disp).not.toContainText(/All/i);
+  expect(errors).toEqual([]);
+});
+
+test('settings saves the PC name', async ({ page }) => {
+  await page.goto('/#/settings/general');
+  const before = await api(page, 'GET', '/api/settings');
+  expect(before.status).toBe(200);
+  const r = await api(page, 'PUT', '/api/settings', { ...before.json, pc_name: 'E2E PC' });
+  expect(r.status).toBeLessThan(300);
+  await page.reload();
+  await expect(page).toHaveTitle(/E2E PC/);
+});
