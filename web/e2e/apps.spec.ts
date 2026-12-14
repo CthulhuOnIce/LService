@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { api, env, watchErrors, PASSWORD } from './env';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 test('home shows the built-in apps', async ({ page }) => {
@@ -341,5 +341,24 @@ test('a folder pinned in Files shows on the home screen', async ({ page }) => {
   await card.click({ button: 'right' });
   await page.getByText('Unpin from Home').click();
   await expect(page.getByRole('heading', { name: 'Pinned' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('editor opens a large file read-only, a page at a time', async ({ page }) => {
+  const errors = watchErrors(page);
+  const { work } = env();
+  const file = join(work, 'big.log');
+  let body = '';
+  for (let i = 0; body.length < 6.2 * 1024 * 1024; i++) body += `line ${String(i).padStart(7, '0')} ${'x'.repeat(60)}\n`;
+  writeFileSync(file, body);
+  await page.goto('/#/editor?path=' + encodeURIComponent(file));
+  const bar = page.getByRole('toolbar', { name: 'Large file pages' });
+  await expect(bar).toContainText('read-only');
+  await expect(page.locator('.cm-content')).toContainText('line 0000000');
+  await bar.getByRole('button', { name: 'Next' }).click();
+  await expect(page.locator('.cm-content')).not.toContainText('line 0000000');
+  await bar.getByRole('button', { name: 'End' }).click();
+  await expect(bar.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(errors).toEqual([]);
 });

@@ -521,9 +521,22 @@ pub struct TextFile {
     pub size: u64,
     #[serde(default)]
     pub readonly: bool,
+    /// Set when only part of a large file was read; such files open read-only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<TextPage>,
 }
 
-pub const EDITOR_MAX: u64 = 8 * 1024 * 1024;
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct TextPage {
+    /// Byte range of the file this text covers.
+    pub offset: u64,
+    pub len: u64,
+    pub total: u64,
+}
+
+/// Files above this open read-only, one page at a time.
+pub const EDITOR_MAX: u64 = 5 * 1024 * 1024;
+pub const PAGE: u64 = 1024 * 1024;
 
 pub fn etag_of(md: &std::fs::Metadata) -> String {
     format!("{:x}-{:x}", ts(md.modified()), md.len())
@@ -617,10 +630,83 @@ pub fn encode_text(text: &str, encoding: &str, bom: bool, eol: &str) -> anyhow::
     Ok(out)
 }
 
+/// One page of a large text file, starting at or after `offset` and cut at line breaks where
+/// possible (at character boundaries otherwise).
+pub fn read_text_page(path: &Path, offset: u64) -> anyhow::Result<TextFile> {
+    use std::io::{Read, Seek, SeekFrom};
+    let md = std::fs::metadata(path)?;
+    let total = md.len();
+    let mut fh = std::fs::File::open(path)?;
+    let mut head = vec![0u8; 4096.min(total as usize)];
+    fh.read_exact(&mut head)?;
+    let (_, encoding, bom) = decode_text(&head).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let unit: u64 = if encoding.starts_with("utf-16") { 2 } else { 1 };
+    let skip = if bom { if unit == 2 { 2 } else { 3 } } else { 0 };
+    let mut start = offset.max(skip).min(total);
+    start -= (start - skip) % unit;
+    // read from one character earlier, so a page that already starts a line keeps it
+    let base = if start > skip { start - unit } else { start };
+    fh.seek(SeekFrom::Start(base))?;
+    let mut buf = Vec::with_capacity(PAGE as usize);
+    (&mut fh).take(PAGE).read_to_end(&mut buf)?;
+    let at_end = base + buf.len() as u64 >= total;
+    // the byte offset of each newline, in code units of the encoding
+    let newline = |b: &[u8], i: usize| match encoding.as_str() {
+        "utf-16le" => i % 2 == 0 && b.get(i) == Some(&b'\n') && b.get(i + 1) == Some(&0),
+        "utf-16be" => i % 2 == 1 && b.get(i) == Some(&b'\n') && b[i - 1] == 0,
+        _ => b[i] == b'\n',
+    };
+    let mut from = 0usize;
+    if start > skip {
+        // start on a fresh line
+        if let Some(i) = (0..buf.len()).find(|&i| newline(&buf, i)) {
+            from = i + 1 + if encoding == "utf-16le" { 1 } else { 0 };
+        } else if unit == 1 {
+            while from < buf.len() && (buf[from] & 0xC0) == 0x80 {
+                from += 1;
+            }
+        }
+    }
+    let mut to = buf.len();
+    if !at_end {
+        if let Some(i) = (from..buf.len()).rev().find(|&i| newline(&buf, i)) {
+            to = i + 1 + if encoding == "utf-16le" { 1 } else { 0 };
+        } else if unit == 1 {
+            while to > from && (buf[to - 1] & 0xC0) == 0x80 {
+                to -= 1;
+            }
+            if to > from && buf[to - 1] >= 0xC0 {
+                to -= 1;
+            }
+        } else {
+            to -= (to - from) % 2;
+        }
+    }
+    let chunk = &buf[from..to.max(from)];
+    let text = match encoding.as_str() {
+        "utf-16le" => encoding_rs::UTF_16LE.decode_without_bom_handling(chunk).0.into_owned(),
+        "utf-16be" => encoding_rs::UTF_16BE.decode_without_bom_handling(chunk).0.into_owned(),
+        "latin1" => encoding_rs::WINDOWS_1252.decode_without_bom_handling(chunk).0.into_owned(),
+        _ => String::from_utf8_lossy(chunk).into_owned(),
+    };
+    let eol = detect_eol(&text);
+    Ok(TextFile {
+        path: path.to_string_lossy().to_string(),
+        text,
+        encoding,
+        bom,
+        eol,
+        etag: etag_of(&md),
+        size: total,
+        readonly: true,
+        page: Some(TextPage { offset: base + from as u64, len: chunk.len() as u64, total }),
+    })
+}
+
 pub fn read_text(path: &Path) -> anyhow::Result<TextFile> {
     let md = std::fs::metadata(path)?;
     if md.len() > EDITOR_MAX {
-        anyhow::bail!("file is too large for the editor ({} MB); download it instead", md.len() / 1024 / 1024);
+        return read_text_page(path, 0);
     }
     let bytes = std::fs::read(path)?;
     let (text, encoding, bom) = decode_text(&bytes)?;
@@ -634,11 +720,16 @@ pub fn read_text(path: &Path) -> anyhow::Result<TextFile> {
         etag: etag_of(&md),
         size: md.len(),
         readonly: md.permissions().readonly(),
+        page: None,
     })
 }
 
 /// Atomic save: write to a temp file in the same directory, then rename over the original.
 pub fn write_text(f: &TextFile, expected_etag: Option<&str>) -> Result<String, (StatusCode, String)> {
+    if f.page.is_some() {
+        // only part of the file is loaded: saving it would cut the rest off
+        return Err((StatusCode::BAD_REQUEST, "only part of this large file is open, so it can't be saved".into()));
+    }
     let path = Path::new(&f.path);
     if let (Some(exp), Ok(md)) = (expected_etag, std::fs::metadata(path)) {
         if !exp.is_empty() && etag_of(&md) != exp {
@@ -1263,9 +1354,22 @@ async fn search(Extension(ctx): Extension<Ctx>, Query(q): Query<SearchQ>) -> Api
     Ok(Json(res))
 }
 
-async fn file_get(Extension(ctx): Extension<Ctx>, Query(q): Query<PathQ>) -> ApiResult<Json<Value>> {
+#[derive(Deserialize)]
+struct FileQ {
+    path: String,
+    #[serde(default)]
+    elevated: bool,
+    /// For large files: the byte offset of the page to read.
+    offset: Option<u64>,
+}
+
+async fn file_get(Extension(ctx): Extension<Ctx>, Query(q): Query<FileQ>) -> ApiResult<Json<Value>> {
     check_elevated(&ctx, q.elevated)?;
-    let f = blocking(q.elevated, move || read_text(Path::new(&q.path))).await?;
+    let f = blocking(q.elevated, move || match q.offset {
+        Some(o) if std::fs::metadata(&q.path).map(|m| m.len() > EDITOR_MAX).unwrap_or(false) => read_text_page(Path::new(&q.path), o),
+        _ => read_text(Path::new(&q.path)),
+    })
+    .await?;
     Ok(Json(serde_json::to_value(f)?))
 }
 
@@ -1361,6 +1465,35 @@ mod tests {
         assert_eq!(b, b"a\nb\nc");
         let b = encode_text("a\nb", "utf-8", false, "crlf").unwrap();
         assert_eq!(b, b"a\r\nb");
+    }
+
+    #[test]
+    fn large_files_are_paged_by_line() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("big.log");
+        let line = "0123456789 abcdefghij ünïcødé\n";
+        let n = (EDITOR_MAX as usize / line.len()) + 50_000;
+        std::fs::write(&p, line.repeat(n)).unwrap();
+        let total = std::fs::metadata(&p).unwrap().len();
+        let first = read_text(&p).unwrap();
+        let pg = first.page.clone().unwrap();
+        assert!(first.readonly);
+        assert_eq!(pg.offset, 0);
+        assert!(pg.len <= PAGE && pg.len > PAGE - line.len() as u64);
+        assert!(first.text.ends_with('\n') && first.text.starts_with("0123"));
+        // the next page starts where this one ended, on a line start
+        let next = read_text_page(&p, pg.offset + pg.len).unwrap();
+        assert_eq!(next.page.as_ref().unwrap().offset, pg.len);
+        assert!(next.text.starts_with("0123"));
+        // an offset in the middle of a line moves to the next line
+        let mid = read_text_page(&p, 5).unwrap();
+        assert_eq!(mid.page.unwrap().offset, line.len() as u64);
+        // the last page reaches the end
+        let last = read_text_page(&p, total - 10).unwrap();
+        let lp = last.page.unwrap();
+        assert_eq!(lp.offset + lp.len, total);
+        // a page can't be saved over the whole file
+        assert_eq!(write_text(&first, None).unwrap_err().0, StatusCode::BAD_REQUEST);
     }
 
     #[test]

@@ -36,6 +36,13 @@
     loading: boolean;
     error: string;
     stale: boolean;
+    /** Large files open one read-only page at a time. */
+    page?: Page;
+  }
+  interface Page {
+    offset: number;
+    len: number;
+    total: number;
   }
   interface TextFile {
     path: string;
@@ -46,6 +53,7 @@
     etag: string;
     size: number;
     readonly: boolean;
+    page?: Page;
   }
 
   const meta = builtinApps.find((a) => a.id === 'editor')!;
@@ -92,13 +100,13 @@
     await load(id);
   }
 
-  async function load(id: number) {
+  async function load(id: number, offset?: number) {
     const t = tabs.find((x) => x.id === id);
     if (!t) return;
     t.loading = true;
     t.error = '';
     try {
-      const f = await get<TextFile>(`/api/fs/file${qs({ path: t.path, elevated: t.elevated ? 'true' : undefined })}`);
+      const f = await get<TextFile>(`/api/fs/file${qs({ path: t.path, elevated: t.elevated ? 'true' : undefined, offset: offset === undefined ? undefined : String(Math.max(0, Math.round(offset))) })}`);
       applyFile(t, f);
       await restoreDraft(t, f);
     } catch (e) {
@@ -117,6 +125,7 @@
     t.etag = f.etag;
     t.readonly = f.readonly;
     t.size = f.size;
+    t.page = f.page;
     t.dirty = false;
     t.stale = false;
     const text = f.text.replace(/\r\n?/g, '\n');
@@ -585,6 +594,19 @@
     </div>
   {/if}
 
+  {#if active?.page && !active.error}
+    {@const pg = active.page}
+    {@const id = active.id}
+    <div class="pagebar" role="toolbar" aria-label="Large file pages">
+      <span class="grow small">
+        Large file, read-only · showing {fmtBytes(pg.offset)}–{fmtBytes(pg.offset + pg.len)} of {fmtBytes(pg.total)}
+      </span>
+      <button class="btn sm ghost" disabled={pg.offset === 0 || active.loading} onclick={() => load(id, 0)}>Start</button>
+      <button class="btn sm ghost" disabled={pg.offset === 0 || active.loading} onclick={() => load(id, pg.offset - (pg.len || 1024 * 1024))}>Previous</button>
+      <button class="btn sm ghost" disabled={pg.offset + pg.len >= pg.total || active.loading} onclick={() => load(id, pg.offset + pg.len)}>Next</button>
+      <button class="btn sm ghost" disabled={pg.offset + pg.len >= pg.total || active.loading} onclick={() => load(id, pg.total - 1024 * 1024)}>End</button>
+    </div>
+  {/if}
   {#if active && !active.loading && !active.error}
     {#if isTouch()}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -762,6 +784,16 @@
     background: var(--accent);
     color: var(--accent-fg);
     border-color: var(--accent);
+  }
+  .pagebar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 4px 10px;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--warn) 10%, var(--bg-2));
   }
   .status {
     flex: none;
