@@ -1,5 +1,6 @@
 <script lang="ts">
   import KeyBar from '../components/KeyBar.svelte';
+  import { keybar, barKeys, parseChars, type Char } from '../lib/keybar.svelte';
   import { keySeq, withMods, type Mods } from './termkeys';
   import { onMount, onDestroy, tick } from 'svelte';
   import { Terminal } from '@xterm/xterm';
@@ -17,7 +18,7 @@
   import { openMenu } from '../lib/menu.svelte';
   import { promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
-  import { Plus, X, Search, ClipboardPaste, Copy, ShieldAlert, ChevronDown, ZoomIn, ZoomOut, Keyboard, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoreVertical, Columns2, Rows2, Square, Check } from '@lucide/svelte';
+  import { Plus, X, Search, ClipboardPaste, Copy, ShieldAlert, ChevronDown, ZoomIn, ZoomOut, Keyboard, MoreVertical, Columns2, Rows2, Square, Check } from '@lucide/svelte';
 
   const P = pane();
   const { route, go, replaceRoute } = P;
@@ -432,29 +433,11 @@
     ['alt', 'Alt'],
     ['shift', 'Shift'],
   ];
-  const barKeys: [string, any][] = [
-    ['Escape', 'Esc'],
-    ['Tab', 'Tab'],
-    ['ArrowLeft', ArrowLeft],
-    ['ArrowUp', ArrowUp],
-    ['ArrowDown', ArrowDown],
-    ['ArrowRight', ArrowRight],
-    ['Home', 'Home'],
-    ['End', 'End'],
-    ['PageUp', 'PgUp'],
-    ['PageDown', 'PgDn'],
-    ['Delete', 'Del'],
-  ];
-  const barChars: [string, string][] = [
-    ['|', '|'],
-    ['~', '~'],
-    ['/', '/'],
-    ['-', '-'],
-    ['^C', '\x03'],
-    ['^D', '\x04'],
-    ['^Z', '\x1a'],
-    ['^L', '\x0c'],
-  ];
+  const barChars = $derived(parseChars(keybar.terminal.chars));
+  function char(c: Char) {
+    if (c.ctrl) text(withMods(c.ctrl.toLowerCase(), { ctrl: true }));
+    else if (c.text) text(c.text);
+  }
 
   let ro: ResizeObserver;
   onMount(async () => {
@@ -530,7 +513,7 @@
   </div>
   {#if showKeys}
     <div class="keys">
-      <KeyBar {sticky} {locked} ontoggle={toggleSticky} onkey={key} onchar={text} mods={barMods} keys={barKeys} chars={barChars} />
+      <KeyBar {sticky} {locked} ontoggle={toggleSticky} onkey={key} onchar={char} mods={barMods} keys={barKeys('terminal')} chars={barChars} />
     </div>
   {/if}
 </div>

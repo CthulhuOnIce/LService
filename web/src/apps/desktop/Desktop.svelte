@@ -13,6 +13,7 @@
   import { KeyboardController } from './keyboard';
   import MonitorMap from './MonitorMap.svelte';
   import KeyBar from '../../components/KeyBar.svelte';
+  import { keybar, barKeys, parseChars, type Char } from '../../lib/keybar.svelte';
   import * as P from './proto';
   import {
     House, Monitor, MousePointer2, Hand, Smartphone, Keyboard, Command, ClipboardCopy, Ellipsis, Maximize, Minimize, Volume2, VolumeX,
@@ -421,6 +422,11 @@
     return false;
   }
 
+  function barChar(c: Char) {
+    if (c.ctrl) send({ t: 'combo', s: 'ControlLeft+' + (/[A-Z]/.test(c.ctrl) ? 'Key' + c.ctrl : ({ '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash', '@': 'Digit2', '^': 'Digit6', _: 'Minus' } as Record<string, string>)[c.ctrl]) });
+    else if (c.text) send({ t: 'txt', s: c.text });
+    focusSink();
+  }
   function tapKey(code: string) {
     keyboard?.tap(code);
     focusSink();
@@ -951,7 +957,7 @@
   </div>
 
   {#if prefs.keysbar}
-    <KeyBar {sticky} {locked} ontoggle={toggleSticky} onkey={tapKey} onkeyboard={toggleKeyboard} />
+    <KeyBar {sticky} {locked} ontoggle={toggleSticky} onkey={tapKey} onkeyboard={toggleKeyboard} keys={barKeys('desktop')} chars={parseChars(keybar.desktop.chars)} onchar={barChar} />
   {/if}
 
   <textarea

@@ -8,7 +8,9 @@
   import { pane } from '../lib/pane.svelte';
   import { confirmDialog, promptDialog } from '../lib/dialog.svelte';
   import { builtinApps } from '../lib/apps';
-  import { Settings2, Shield, Monitor, SquareTerminal, Globe, Download, ScrollText, Info, KeyRound, Fingerprint, Smartphone, Trash2, LogOut, Plus, Check, ChevronLeft, RefreshCw, Copy, ExternalLink, Upload } from '@lucide/svelte';
+  import { Settings2, Shield, Monitor, SquareTerminal, Globe, Download, ScrollText, Info, KeyRound, Fingerprint, Smartphone, Trash2, LogOut, Plus, Check, ChevronLeft, RefreshCw, Copy, ExternalLink, Upload, Keyboard } from '@lucide/svelte';
+  import KeyBar from '../components/KeyBar.svelte';
+  import { keybar, saveKeybar, resetKeybar, barKeys, parseChars, KEYS, KEY_NAMES } from '../lib/keybar.svelte';
 
   const P = pane();
   const { route, replaceRoute } = P;
@@ -19,6 +21,7 @@
     { id: 'security', name: 'Sign-in & security', icon: Shield },
     { id: 'desktop', name: 'Remote desktop', icon: Monitor },
     { id: 'terminal', name: 'Terminal', icon: SquareTerminal },
+    { id: 'keys', name: 'Extra keys', icon: Keyboard },
     { id: 'network', name: 'Network & Tailscale', icon: Globe },
     { id: 'updates', name: 'Updates', icon: Download },
     { id: 'audit', name: 'Activity log', icon: ScrollText },
@@ -419,6 +422,33 @@
             <label class="sw-row"><span><b>Switch monitors at the edge</b><small class="dim">In trackpad mode, pushing past the edge shows the next monitor.</small></span><input type="checkbox" class="switch" bind:checked={cfg.desktop.edge_switch} /></label>
             <label class="sw-row"><span><b>Show that someone is connected</b><small class="dim">A small notice on the PC while you’re viewing it.</small></span><input type="checkbox" class="switch" bind:checked={cfg.desktop.privacy_indicator} /></label>
           </div>
+        {:else if sec === 'keys'}
+          <h2>Extra keys</h2>
+          <p class="dim small">The row of keys above the on-screen keyboard. These choices are saved on this device only.</p>
+          {#each [['desktop', 'Remote desktop'], ['terminal', 'Terminal']] as const as [bar, label] (bar)}
+            <div class="card group kbset" aria-label="{label} keys">
+              <div class="row kbhead"><b class="grow">{label}</b><button class="btn sm ghost" onclick={() => resetKeybar(bar)}>Reset</button></div>
+              <div class="chips" role="group" aria-label="{label} keys to show">
+                {#each KEYS.filter(([c]) => bar === 'desktop' || c !== 'PrintScreen') as [code, l] (code)}
+                  {@const on = keybar[bar].keys.includes(code)}
+                  <button
+                    class="chip"
+                    class:on
+                    aria-pressed={on}
+                    onclick={() => {
+                      keybar[bar].keys = on ? keybar[bar].keys.filter((k) => k !== code) : [...keybar[bar].keys, code];
+                      saveKeybar();
+                    }}>{typeof l === 'string' ? l : KEY_NAMES[code]}</button
+                  >
+                {/each}
+              </div>
+              <label class="f"><span>Characters and combos</span>
+                <input class="input mono" placeholder="| ~ / - ^C ^D" bind:value={keybar[bar].chars} oninput={saveKeybar} aria-label="{label} characters" />
+              </label>
+              <small class="dim">Separate with spaces. <code>^C</code> means Ctrl+C.</small>
+              <div class="preview"><KeyBar sticky={[]} locked={[]} ontoggle={() => {}} onkey={() => {}} keys={barKeys(bar)} chars={parseChars(keybar[bar].chars)} mods={bar === 'terminal' ? [['c', 'Ctrl'], ['a', 'Alt'], ['s', 'Shift']] : undefined} /></div>
+            </div>
+          {/each}
         {:else if sec === 'terminal'}
           <h2>Terminal</h2>
           <div class="card group">
@@ -835,5 +865,40 @@
     .kv {
       grid-template-columns: 110px 1fr;
     }
+  }
+  .kbset {
+    margin-bottom: 14px;
+  }
+  .kbhead {
+    padding: 2px 0 6px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 8px;
+  }
+  .chip {
+    min-width: 44px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-3);
+    color: var(--fg-2);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .chip.on {
+    background: color-mix(in srgb, var(--accent) 22%, var(--bg-3));
+    border-color: var(--accent);
+    color: var(--fg);
+  }
+  .preview {
+    margin-top: 10px;
+    border-radius: 10px;
+    overflow: hidden;
+    pointer-events: none;
   }
 </style>

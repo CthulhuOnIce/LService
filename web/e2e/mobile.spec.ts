@@ -83,3 +83,20 @@ test('editor key row moves the cursor and selects on a phone', async ({ page }) 
   await expect(cm).toHaveText('aX');
   expect(errors).toEqual([]);
 });
+
+test('the extra-keys layout is set in Settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/#/settings/keys');
+  const term = page.getByRole('group', { name: 'Terminal keys to show' });
+  await term.getByRole('button', { name: 'PgUp' }).click();
+  await page.getByRole('textbox', { name: 'Terminal characters' }).fill('^C zz');
+  await page.goto('/#/terminal');
+  await expect(page.locator('.xterm').first()).toBeVisible();
+  const bar = page.getByRole('toolbar', { name: 'Extra keys' });
+  await expect(bar.getByRole('button', { name: 'zz' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: '^C' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'PageUp' })).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: '|' })).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('ls.keybar'));
+  expect(errors).toEqual([]);
+});

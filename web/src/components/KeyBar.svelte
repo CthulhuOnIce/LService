@@ -3,7 +3,8 @@
   // (tap = next key only, double-tap = lock), navigation keys, a few characters and combos,
   // and function keys.
   import type { Component } from 'svelte';
-  import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Keyboard, ChevronUp, ChevronDown } from '@lucide/svelte';
+  import { Keyboard, ChevronUp, ChevronDown } from '@lucide/svelte';
+  import { barKeys, type Char } from '../lib/keybar.svelte';
 
   const DESKTOP_MODS: [string, string][] = [
     ['ControlLeft', 'Ctrl'],
@@ -11,22 +12,6 @@
     ['ShiftLeft', 'Shift'],
     ['MetaLeft', 'Win'],
   ];
-  const DESKTOP_KEYS: [string, string | Component<any>][] = [
-    ['Escape', 'Esc'],
-    ['Tab', 'Tab'],
-    ['ArrowLeft', ArrowLeft],
-    ['ArrowUp', ArrowUp],
-    ['ArrowDown', ArrowDown],
-    ['ArrowRight', ArrowRight],
-    ['Home', 'Home'],
-    ['End', 'End'],
-    ['PageUp', 'PgUp'],
-    ['PageDown', 'PgDn'],
-    ['Delete', 'Del'],
-    ['Insert', 'Ins'],
-    ['PrintScreen', 'PrtSc'],
-  ];
-
   let {
     sticky,
     locked,
@@ -35,7 +20,7 @@
     onkeyboard,
     onchar,
     mods = DESKTOP_MODS,
-    keys = DESKTOP_KEYS,
+    keys = barKeys('desktop'),
     chars = [],
   }: {
     sticky: string[];
@@ -44,11 +29,11 @@
     onkey: (code: string) => void;
     /** Shows a button that brings up the on-screen keyboard. */
     onkeyboard?: () => void;
-    /** Characters and combos, sent as text: [label, text]. */
-    onchar?: (text: string) => void;
+    /** Characters and Ctrl combos from the layout in Settings. */
+    onchar?: (c: Char) => void;
     mods?: [string, string][];
     keys?: [string, string | Component<any>][];
-    chars?: [string, string][];
+    chars?: Char[];
   } = $props();
 
   let fkeys = $state(false);
@@ -69,8 +54,8 @@
   {/each}
   {#if chars.length}
     <span class="sep"></span>
-    {#each chars as [label, text]}
-      <button class="k" onpointerdown={(e) => e.preventDefault()} onclick={() => onchar?.(text)}>{label}</button>
+    {#each chars as c, i (i)}
+      <button class="k" onpointerdown={(e) => e.preventDefault()} onclick={() => onchar?.(c)}>{c.label}</button>
     {/each}
   {/if}
   <button class="k" onpointerdown={(e) => e.preventDefault()} onclick={() => (fkeys = !fkeys)} aria-label="Function keys">F{#if fkeys}<ChevronDown size={14} />{:else}<ChevronUp size={14} />{/if}</button>
