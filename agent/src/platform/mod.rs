@@ -81,7 +81,7 @@ pub fn caps() -> Caps {
     }
     #[cfg(target_os = "linux")]
     {
-        let x11 = linux::x11_available();
+        let x11 = linux::x11_available() || crate::desktop::fake_desktop();
         return Caps {
             os: "linux",
             service_mode: nix::unistd::geteuid().is_root(),

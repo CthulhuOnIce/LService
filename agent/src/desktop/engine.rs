@@ -39,6 +39,11 @@ pub struct ViewerParams {
     pub audio: bool,
     pub thumbs: bool,
     pub clipboard: String,
+    /// Upper bound from the PC's settings (0 = none). Overwritten by the server, so a browser
+    /// can't raise it; forwarded to the desktop helper as part of the params.
+    pub max_fps: u32,
+    /// Show the "remote session" indicator at the PC while this viewer is connected.
+    pub indicator: bool,
 }
 
 struct Preset {
@@ -166,6 +171,7 @@ struct Viewer {
     thumbs: AtomicBool,
     last_cursor: Mutex<(i32, i32, bool, u32)>,
     wheel: Mutex<(f64, f64)>,
+    indicator: bool,
 }
 
 impl Viewer {
@@ -300,7 +306,11 @@ impl Desktop {
             thumbs: AtomicBool::new(params.thumbs),
             last_cursor: Mutex::new((i32::MIN, i32::MIN, false, 0)),
             wheel: Mutex::new((0.0, 0.0)),
+            indicator: params.indicator,
         });
+        if params.indicator {
+            super::indicator::viewer_started();
+        }
         if !params.clipboard.is_empty() {
             *self.clipboard_mode.write() = params.clipboard.clone();
         }
@@ -317,6 +327,9 @@ impl Desktop {
     pub fn close_viewer(self: &Arc<Self>, vid: u64) {
         if let Some(v) = self.viewers.lock().remove(&vid) {
             let _ = v.ctl.send(Ctl::Close);
+            if v.indicator {
+                super::indicator::viewer_stopped();
+            }
         }
         let _ = self.input_tx.send(InputCmd::Release(vid));
         self.update_audio();
@@ -364,7 +377,8 @@ impl Desktop {
         let mut display = v.display.load(Ordering::Relaxed);
         let mut stream = self.stream(display);
         let mut p = preset(&params.preset);
-        let mut fps = if params.fps > 0 { params.fps.min(p.fps.max(params.fps)) } else { p.fps };
+        let cap = if params.max_fps > 0 { params.max_fps.min(120) } else { 120 };
+        let mut fps = if params.fps > 0 { params.fps.min(p.fps.max(params.fps)) } else { p.fps }.min(cap);
         let mut codec = self.choose_codec(&params);
         let mut encoder: Option<Box<dyn VideoEncoder>> = None;
         let mut enc_dims = (0u32, 0u32);
@@ -428,13 +442,13 @@ impl Desktop {
                         if let Some(pr) = pr {
                             params.preset = pr;
                             p = preset(&params.preset);
-                            fps = p.fps;
+                            fps = p.fps.min(cap);
                         }
                         if let Some(c) = c {
                             params.codec = c;
                         }
                         if let Some(f) = f.filter(|f| *f > 0) {
-                            fps = f.min(120);
+                            fps = f.min(cap);
                         }
                         if let Some(w) = maxw {
                             params.maxw = w;

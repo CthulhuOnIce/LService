@@ -503,25 +503,26 @@ documented in `docs/protocol.md`.
 
 ```
 LService/
-├─ agent/                    Rust workspace
-│  ├─ lservice/              bin: subcommands service|desktop-helper|install|uninstall|run (dev)
-│  └─ crates/
-│     ├─ core/               config, db, owner auth, audit, router, embed web, manifest
-│     ├─ winsvc/             service host, WTS session watcher, helper spawner
-│     ├─ ipc/                service ↔ helper named-pipe protocol
-│     ├─ desktop/            capture, encode, input, cursor, clipboard
-│     ├─ shell/              ConPTY sessions (+ portable-pty on non-Windows for dev)
-│     ├─ fs/                 listing, ops jobs, shortcuts, thumbnails, transfers
-│     ├─ sysmon/             processes, perf counters, services, startup
-│     └─ actions/            app definitions, validator, runner, triggers
-├─ web/                      Svelte 5 + Vite + TS
+├─ agent/                    Rust crate `lservice` (one binary, all roles)
 │  └─ src/
-│     ├─ shell/              home, dock, switcher, palette, split view
-│     ├─ apps/{desktop,terminal,files,tasks,editor,builder,settings}/
-│     └─ lib/{api,ws,keybar,gestures,ime,theme}/
-├─ installer/                WiX MSI, winget manifest
-├─ docs/                     protocol.md, security.md, action-apps.md
-└─ .github/workflows/        ci.yml (windows-latest + ubuntu), release.yml
+│     ├─ main.rs             subcommands: run | service … | setup | claim-code | reset-owner |
+│     │                      desktop-helper | user-action | update
+│     ├─ server.rs, api/     axum router, embedded web UI, settings, health, PWA manifest
+│     ├─ auth/               claim, password + TOTP, passkeys (WebAuthn), Tailscale identity, step-up
+│     ├─ desktop/            engine, capture/{x11,windows,macos,synthetic}, encode/{mf,h264,jpeg},
+│     │                      input/{x11,windows,macos}, audio, clipboard, privacy, sessions, ipc
+│     ├─ shell.rs            terminals (portable-pty; ConPTY as the session user on Windows)
+│     ├─ fs.rs               listing, jobs, shortcuts (.lnk/.url/symlinks), thumbnails, transfers
+│     ├─ sysmon.rs           processes, performance, services, startup apps, user sessions
+│     ├─ actions/            action-app model, validator, runner, schedules/webhooks/events
+│     └─ platform/           windows.rs, linux.rs, macos.rs, service.rs (OS service install)
+├─ web/                      Svelte 5 + Vite + TS
+│  ├─ src/{components,lib}/  shell: home, app bar, dialogs, menus, run panel, state, API
+│  ├─ src/apps/              desktop/, files/, tasks/, editor/, builder/, Terminal, Settings
+│  └─ e2e/                   Playwright suite (runs against a real agent)
+├─ installer/windows/        WiX MSI
+├─ docs/                     install, security, action apps, development
+└─ .github/workflows/        ci.yml (Linux + Windows + macOS, e2e), release.yml
 ```
 
 ---

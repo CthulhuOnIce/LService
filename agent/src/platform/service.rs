@@ -136,16 +136,10 @@ fn macos(cmd: ServiceCmd, data_dir: PathBuf) -> anyhow::Result<()> {
     }
 }
 
-#[allow(dead_code)]
+/// After installing: publish on the tailnet and show the claim code (same as `lservice setup`).
 pub fn print_next_steps(data_dir: &std::path::Path) {
-    println!();
-    println!("Next steps:");
-    println!("  1. Expose it on your tailnet with HTTPS:  tailscale serve --bg --https=443 http://127.0.0.1:7820");
-    println!("  2. Open https://<this-pc>.<tailnet>.ts.net on your phone or laptop and enter the claim code:");
-    if let Ok(code) = std::fs::read_to_string(data_dir.join("claim-code.txt")) {
-        println!("       {}", code.trim());
-    } else {
-        println!("       (run `lservice claim-code` once the service has started)");
+    match crate::setup::gather(data_dir.to_path_buf(), true) {
+        Ok(i) => println!("\n{}\n\nTip: install it as an app from the browser menu (Add to Home Screen / Install).", crate::setup::message(&i)),
+        Err(e) => println!("\nRun `lservice setup` to finish ({e})."),
     }
-    println!("  3. Install it as an app from the browser menu (Add to Home Screen / Install).");
 }

@@ -13,6 +13,7 @@ pub mod engine;
 pub mod input;
 pub mod ipc;
 pub mod keymap;
+pub mod indicator;
 pub mod privacy;
 pub mod proto;
 pub mod sessions;
@@ -45,6 +46,10 @@ static SESSION_EVENTS: Lazy<broadcast::Sender<String>> = Lazy::new(|| broadcast:
 /// Session events ("logon", "logoff", "lock", "unlock", "connect", "disconnect") for action triggers.
 pub fn session_events() -> broadcast::Receiver<String> {
     SESSION_EVENTS.subscribe()
+}
+
+pub fn fake_desktop() -> bool {
+    fake()
 }
 
 fn fake() -> bool {
@@ -728,7 +733,9 @@ async fn drop_dir() -> ApiResult<Json<Value>> {
 }
 
 async fn ws(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, Query(q): Query<SessQ>, up: WebSocketUpgrade) -> Response {
-    let params: ViewerParams = q.p.as_deref().and_then(|p| serde_json::from_str(p).ok()).unwrap_or_default();
+    let mut params: ViewerParams = q.p.as_deref().and_then(|p| serde_json::from_str(p).ok()).unwrap_or_default();
+    params.max_fps = st.config.read().desktop.max_fps;
+    params.indicator = st.config.read().desktop.privacy_indicator;
     up.max_message_size(8 << 20).on_upgrade(move |socket| viewer(st, ctx, q.session, params, socket))
 }
 

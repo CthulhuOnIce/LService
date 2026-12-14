@@ -1,0 +1,48 @@
+<!--
+  LService MSI (WiX v5). Build:
+    wix build -arch x64 -d Version=0.1.0 -d Exe=path\to\lservice.exe -o LService.msi lservice.wxs
+  Installs lservice.exe to Program Files, registers the Windows service (LocalSystem, automatic,
+  restart on failure), enables software Ctrl+Alt+Del, adds a tailnet-only firewall rule, publishes
+  the server with `tailscale serve` when Tailscale is installed, and shows the claim code.
+  Uninstalling removes the service but keeps %ProgramData%\LService (your settings and apps).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="LService" Manufacturer="LService contributors" Version="$(var.Version)"
+           UpgradeCode="6f0a3c1e-5b7d-4e2a-9c41-2d8f7b3e9a10" Scope="perMachine" Compressed="yes">
+    <SummaryInformation Description="LService: remote desktop, terminal, files and more over your tailnet" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of LService is already installed." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/CthulhuOnIce/LService" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="LService">
+        <Component Id="MainExe" Guid="3b9d7f52-1c6e-4a8b-b0f4-7e2c5d9a1b63" Bitness="always64">
+          <File Id="LServiceExe" Source="$(var.Exe)" Name="lservice.exe" KeyPath="yes" />
+          <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
+        </Component>
+        <Component Id="License" Guid="a4e1c7d2-8f3b-4c96-9e15-6b2d0f8a7c34" Bitness="always64">
+          <File Id="LicenseFile" Source="$(var.License)" Name="LICENSE.txt" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="LService" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="License" />
+    </Feature>
+
+    <!-- Register/start the service as SYSTEM after the files are in place. -->
+    <CustomAction Id="InstallService" FileRef="LServiceExe" ExeCommand="service install" Execute="deferred" Impersonate="no" Return="check" />
+    <!-- Remove the service before the files go (also runs for the old version during upgrades). -->
+    <CustomAction Id="UninstallService" FileRef="LServiceExe" ExeCommand="service uninstall" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Show the claim code and address (asks for elevation itself: the data folder is admin-only). -->
+    <CustomAction Id="ShowSetup" FileRef="LServiceExe" ExeCommand="setup --dialog" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
+    <InstallExecuteSequence>
+      <Custom Action="UninstallService" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+      <Custom Action="InstallService" After="InstallFiles" Condition='NOT REMOVE~="ALL"' />
+      <Custom Action="ShowSetup" After="InstallFinalize" Condition='NOT REMOVE~="ALL" AND UILevel &gt;= 4' />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

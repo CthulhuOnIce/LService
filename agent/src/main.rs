@@ -21,6 +21,7 @@ mod icon;
 mod paths;
 mod platform;
 mod server;
+mod setup;
 mod shell;
 mod state;
 mod sysmon;
@@ -59,6 +60,15 @@ enum Cmd {
     },
     /// Print the one-time claim code for an unclaimed instance.
     ClaimCode,
+    /// First-run helper: publish on the tailnet with `tailscale serve` and show the claim code.
+    Setup {
+        /// Show a dialog instead of printing (Windows installer).
+        #[arg(long)]
+        dialog: bool,
+        /// Don't configure `tailscale serve`.
+        #[arg(long)]
+        no_serve: bool,
+    },
     /// Forget the owner (password, passkeys, TOTP, Tailscale binding) and issue a new claim code.
     ResetOwner,
     /// Windows only: capture/input helper running inside a user session (started by the service).
@@ -130,6 +140,10 @@ fn main() -> anyhow::Result<()> {
                 None => println!("This instance is already claimed. Use `lservice reset-owner` to start over."),
             }
             Ok(())
+        }
+        Cmd::Setup { dialog, no_serve } => {
+            init_logging(None);
+            setup::run(data_dir, dialog, !no_serve)
         }
         Cmd::ResetOwner => {
             let st = server::open_state(data_dir, None, None)?;

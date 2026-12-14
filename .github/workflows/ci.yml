@@ -76,6 +76,12 @@ jobs:
           curl -fsS http://127.0.0.1:7891/ | grep -qi "<html"
           curl -fsS http://127.0.0.1:7891/api/health
           "$exe" --data-dir "$data" claim-code
+      - name: Build the MSI (validates the installer definition)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix build -arch x64 -d Version=0.0.1 -d Exe=target\debug\lservice.exe -d License=LICENSE -o LService-ci.msi installer\windows\lservice.wxs
       - name: Agent log
         if: always()
         shell: bash

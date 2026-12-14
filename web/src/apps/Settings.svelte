@@ -501,6 +501,7 @@
               <dt>System</dt><dd>{app.summary?.os}</dd>
               <dt>Signed-in user</dt><dd>{app.summary?.user ?? '—'}</dd>
               <dt>Data folder</dt><dd class="mono">{cfg.data_dir}</dd>
+              <dt>Video encoders</dt><dd>{app.summary?.caps?.hw_encoders?.length ? `Hardware: ${app.summary.caps.hw_encoders.map((c) => c.toUpperCase()).join(', ')} · software H.264, JPEG` : 'Software H.264, JPEG'}</dd>
             </dl>
             <p class="small dim">LService is free software under the GNU AGPL v3. Your apps live as YAML files in the data folder’s <code>apps</code> directory.</p>
           </div>

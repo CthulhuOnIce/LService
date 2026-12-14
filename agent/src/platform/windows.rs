@@ -595,6 +595,39 @@ pub fn user_action(action: &str, args: &[String]) -> anyhow::Result<()> {
     }
 }
 
+/// Start this executable again with a UAC prompt (used by `setup --dialog`).
+pub fn relaunch_elevated(args: &[String]) -> anyhow::Result<()> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let exe = wide(&std::env::current_exe()?.to_string_lossy());
+    let params = wide(&args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" "));
+    let r = unsafe { ShellExecuteW(HWND::default(), w!("runas"), PCWSTR(exe.as_ptr()), PCWSTR(params.as_ptr()), PCWSTR::null(), SW_SHOWNORMAL) };
+    if (r.0 as isize) <= 32 {
+        bail!("elevation was cancelled");
+    }
+    Ok(())
+}
+
+/// A modal OK/Cancel box on the current desktop; true for OK.
+pub fn ask_ok_cancel(title: &str, text: &str) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let t = wide(title);
+    let b = wide(text);
+    unsafe { MessageBoxW(HWND::default(), PCWSTR(b.as_ptr()), PCWSTR(t.as_ptr()), MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST) == IDOK }
+}
+
+/// Only SYSTEM and Administrators may read the data folder (database, sessions, claim code).
+fn lock_down_data_dir(dir: &Path) {
+    let mut c = std::process::Command::new("icacls.exe");
+    c.arg(dir).args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "/T", "/C", "/Q"]);
+    super::hide_console_std(&mut c);
+    match c.output() {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => eprintln!("warning: could not restrict {}: {}", dir.display(), String::from_utf8_lossy(&o.stdout).trim()),
+        Err(e) => eprintln!("warning: icacls: {e}"),
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // power, sessions
 // ---------------------------------------------------------------------------------------------
@@ -1500,6 +1533,7 @@ pub fn service_cmd(cmd: crate::ServiceCmd, data_dir: PathBuf) -> anyhow::Result<
     match cmd {
         ServiceCmd::Install => {
             std::fs::create_dir_all(&data_dir)?;
+            lock_down_data_dir(&data_dir);
             let exe = std::env::current_exe()?;
             let info = ServiceInfo {
                 name: name.into(),
@@ -1547,9 +1581,11 @@ pub fn service_cmd(cmd: crate::ServiceCmd, data_dir: PathBuf) -> anyhow::Result<
                 eprintln!("warning: could not add the firewall rule; allow {} on your Tailscale network manually", exe.display());
             }
             s.start::<&str>(&[])?;
-            println!("LService installed and started.");
-            println!("Data: {}", data_dir.display());
-            println!("Get the claim code with: lservice --data-dir \"{}\" claim-code", data_dir.display());
+            println!("LService installed and started. Data: {}", data_dir.display());
+            match crate::setup::gather(data_dir.clone(), true) {
+                Ok(i) => println!("\n{}", crate::setup::message(&i)),
+                Err(e) => println!("Run `lservice setup` to finish ({e})."),
+            }
         }
         ServiceCmd::Uninstall => {
             let s = mgr.open_service(name, all)?;

@@ -269,8 +269,15 @@ impl Step {
         }
     }
     /// Whether this step runs with more privilege than the desktop user.
+    /// Steps that need a fresh step-up when the app is saved: admin/SYSTEM commands, service
+    /// control, and power actions that end the session.
     pub fn privileged(&self) -> bool {
-        matches!(self, Step::Command { run_as: RunAs::System | RunAs::Elevated, .. })
+        match self {
+            Step::Command { run_as: RunAs::System | RunAs::Elevated, .. } => true,
+            Step::Service { .. } => true,
+            Step::Power { action, .. } => matches!(action.as_str(), "restart" | "shutdown" | "logoff"),
+            _ => false,
+        }
     }
 }
 

@@ -548,6 +548,7 @@ async fn stepup(State(st): State<Shared>, axum::Extension(ctx): axum::Extension<
     match check_password_totp(&st, &r.password, &r.totp) {
         Ok(()) => {
             st.db.session_stepup(&ctx.token_hash, now() + STEPUP_SECS);
+            st.db.audit(&ctx.ip, "stepup", "password");
             Json(json!({ "ok": true, "until": now() + STEPUP_SECS })).into_response()
         }
         Err(e) => {
@@ -577,6 +578,7 @@ async fn stepup_passkey_finish(
     match verify_assertion(&st, &headers, &peer, &r) {
         Ok(()) => {
             st.db.session_stepup(&ctx.token_hash, now() + STEPUP_SECS);
+            st.db.audit(&ctx.ip, "stepup", "passkey");
             Json(json!({ "ok": true })).into_response()
         }
         Err(e) => deny(StatusCode::UNAUTHORIZED, &e.to_string()),

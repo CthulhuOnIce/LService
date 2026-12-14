@@ -1046,6 +1046,7 @@ async fn mkdir(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, Json(r)
     let p = PathBuf::from(&r.path);
     let p2 = p.clone();
     blocking(r.elevated, move || Ok(std::fs::create_dir_all(&p2)?)).await?;
+    st.db.audit(&ctx.ip, "mkdir", &r.path);
     st.events.emit("fs_changed", json!({ "dir": p.parent() }));
     Ok(Json(json!({ "ok": true })))
 }
@@ -1059,6 +1060,7 @@ async fn newfile(State(st): State<Shared>, Extension(ctx): Extension<Ctx>, Json(
         Ok(())
     })
     .await?;
+    st.db.audit(&ctx.ip, "new_file", &r.path);
     st.events.emit("fs_changed", json!({ "dir": p.parent() }));
     Ok(Json(json!({ "ok": true })))
 }
@@ -1136,6 +1138,7 @@ struct CopyReq {
 
 async fn start_job(st: Shared, ctx: Ctx, r: CopyReq, is_move: bool) -> ApiResult<Json<Value>> {
     check_elevated(&ctx, r.elevated)?;
+    st.db.audit(&ctx.ip, if is_move { "move" } else { "copy" }, &format!("{} -> {}", r.paths.join(", "), r.dest));
     let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_string();
     let job = Arc::new(Job {
         info: Mutex::new(JobInfo {

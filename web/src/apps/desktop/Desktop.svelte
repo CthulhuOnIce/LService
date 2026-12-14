@@ -21,19 +21,23 @@
   // ---------------- settings ----------------
   type Prefs = { preset: string; codec: string; mode: InputMode; audio: boolean; stats: boolean; scale: 'fit' | '1:1'; keysbar: boolean; clipboard: string };
   const defaults = app.summary?.desktop_defaults ?? {};
-  const stored = JSON.parse(localStorage.getItem('ls.desktop') ?? '{}');
+  // Choices made in the viewer are remembered per browser, but when the PC's defaults change in
+  // Settings, the new default wins for that option (`_d` remembers the defaults last seen).
+  const pcDefaults = { preset: defaults.preset ?? 'auto', codec: defaults.codec ?? 'auto', audio: !!defaults.audio, clipboard: defaults.clipboard ?? 'auto' };
+  const stored: any = JSON.parse(localStorage.getItem('ls.desktop') ?? '{}');
+  for (const k of Object.keys(pcDefaults) as (keyof typeof pcDefaults)[]) {
+    if (stored._d && stored._d[k] !== pcDefaults[k]) delete stored[k];
+  }
+  delete stored._d;
   const prefs = $state<Prefs>({
-    preset: defaults.preset ?? 'auto',
-    codec: defaults.codec ?? 'auto',
+    ...pcDefaults,
     mode: isTouch() && !matchMedia('(pointer: fine)').matches ? 'trackpad' : 'mouse',
-    audio: !!defaults.audio,
     stats: false,
     scale: 'fit',
     keysbar: isTouch(),
-    clipboard: defaults.clipboard ?? 'auto',
     ...stored,
   });
-  $effect(() => localStorage.setItem('ls.desktop', JSON.stringify(prefs)));
+  $effect(() => localStorage.setItem('ls.desktop', JSON.stringify({ ...prefs, _d: pcDefaults })));
   const caps = $derived(app.summary?.caps);
   const popout = route.query.get('popout') === '1';
 
