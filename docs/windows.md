@@ -53,7 +53,12 @@ Uninstalling stops and removes the service and the firewall rules, and keeps you
 | Unit tests (command-line quoting, GPU counter parsing, `SendInput` coordinate normalisation, shortcuts, file ops, action engine…) | CI on `windows-latest` |
 | The server starts, serves the UI and API, and issues a claim code | CI smoke test on `windows-latest` |
 | The MSI builds from `lservice.wxs` | CI on `windows-latest` |
-| Service install, session-user processes, DXGI capture, `SendInput`, hardware encoders, `SendSAS`, privacy mode, `tscon` | **Not yet verified on real hardware.** Use the checklist below. |
+| The MSI installs silently, registers the service (automatic, LocalSystem), starts it, sets `SoftwareSASGeneration` and adds the two tailnet-only firewall rules; the service answers on `127.0.0.1:7820` | CI on `windows-latest` |
+| After the service process is killed, the SCM restarts it (self-update relies on this) | CI on `windows-latest` |
+| Uninstalling removes the service, the program and the firewall rules | CI on `windows-latest` |
+| Self-update: a release is found, downloaded, checked against its minisign signature and swapped in; a build signed by another key, or no key, is refused | Unit tests on all three OSes, against a local fake release server |
+| The same install, restart and uninstall checks for a systemd system service (Linux) and a LaunchAgent (macOS) | CI on `ubuntu-latest` and `macos-latest` |
+| Session-user processes, DXGI capture, `SendInput`, hardware encoders, `SendSAS`, privacy mode, `tscon`, the setup dialog | **Not yet verified on real hardware.** Use the checklist below. |
 
 CI runners have no interactive desktop, and the development container is Linux, so the desktop-related paths need a real PC. Please report results (or failures, with `%ProgramData%\LService\logs`) in an issue.
 
