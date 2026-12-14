@@ -73,6 +73,7 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           wix build -arch x64 -d Version=$env:VERSION -d Exe=dist\${{ matrix.asset }} -d License=LICENSE -o dist\LService-$env:VERSION-x64.msi installer\windows\lservice.wxs
+          Remove-Item dist\*.wixpdb
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.asset }}", path: dist/* }
 
