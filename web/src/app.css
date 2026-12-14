@@ -381,6 +381,17 @@ table.list th.num {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
+  flex: none;
+  display: inline-block;
+}
+.spinner.sm {
+  width: 14px;
+  height: 14px;
+}
+.spinner.xs {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
 }
 @keyframes spin {
   to {

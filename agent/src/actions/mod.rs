@@ -738,7 +738,15 @@ fn parse_yaml(y: &str, id: Option<&str>) -> ApiResult<AppDef> {
 
 async fn validate(Json(b): Json<YamlBody>) -> Json<Value> {
     match parse_yaml(&b.yaml, None) {
-        Ok(d) => Json(json!({ "ok": true, "app": d })),
+        Ok(d) => {
+            // Preview the next few scheduled runs (local time, as the scheduler uses).
+            let next: Vec<i64> = if d.triggers.schedule.trim().is_empty() {
+                vec![]
+            } else {
+                parse_cron(&d.triggers.schedule).map(|s| s.upcoming(chrono::Local).take(3).map(|t| t.timestamp()).collect()).unwrap_or_default()
+            };
+            Json(json!({ "ok": true, "app": d, "next": next }))
+        }
         Err(e) => Json(json!({ "ok": false, "error": e.1 })),
     }
 }
