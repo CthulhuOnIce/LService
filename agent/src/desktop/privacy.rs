@@ -210,7 +210,7 @@ mod win {
             let mut hooks: Vec<HHOOK> = vec![];
             let mut msg = MSG::default();
             // make sure the thread has a message queue before reporting ready
-            PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
             let _ = ready.send(Ok(()));
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 if msg.message == WM_APPLY {

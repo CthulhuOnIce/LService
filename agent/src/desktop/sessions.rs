@@ -38,7 +38,7 @@ pub fn list() -> Vec<SessionInfo> {
                     attachable: !disconnected,
                     can_bring_to_console: disconnected || s.kind == "rdp",
                     id: s.id.to_string(),
-                    user: s.user,
+                    user: (!s.user.is_empty()).then_some(s.user),
                     kind: s.kind,
                     state: s.state,
                 }

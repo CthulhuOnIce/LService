@@ -7,6 +7,8 @@
 //! - `lservice claim-code` / `reset-owner`  first-run and recovery helpers
 // Platform code returns early under #[cfg]; the fallbacks after it are unreachable on some OSes.
 #![allow(unreachable_code, unused_attributes)]
+// Helpers used by only some OS backends are dead code on the others.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod actions;
 mod api;
 mod auth;
@@ -64,6 +66,14 @@ enum Cmd {
     DesktopHelper {
         #[arg(long)]
         pipe: String,
+    },
+    /// Windows only: small actions run inside the user's session on behalf of the service
+    /// (open a file or URL, lock, turn the monitors off).
+    #[command(hide = true)]
+    UserAction {
+        action: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Check GitHub releases and install a newer signed build.
     Update {
@@ -131,6 +141,17 @@ fn main() -> anyhow::Result<()> {
         Cmd::DesktopHelper { pipe } => {
             init_logging(None);
             desktop::helper_main(&pipe)
+        }
+        Cmd::UserAction { action, args } => {
+            #[cfg(windows)]
+            {
+                platform::windows::user_action(&action, &args)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (action, args);
+                anyhow::bail!("user-action is only used on Windows")
+            }
         }
         Cmd::Update { check_only } => {
             init_logging(None);

@@ -386,7 +386,7 @@ enum Mode {
     Helper,
 }
 
-fn mode_for(s: &sessions::SessionInfo) -> Mode {
+fn mode_for(#[allow(unused_variables)] s: &sessions::SessionInfo) -> Mode {
     if fake() {
         return Mode::Local(Target::default());
     }
