@@ -652,8 +652,8 @@ pub fn read_text_page(path: &Path, offset: u64) -> anyhow::Result<TextFile> {
     let at_end = base + buf.len() as u64 >= total;
     // the byte offset of each newline, in code units of the encoding
     let newline = |b: &[u8], i: usize| match encoding.as_str() {
-        "utf-16le" => i % 2 == 0 && b.get(i) == Some(&b'\n') && b.get(i + 1) == Some(&0),
-        "utf-16be" => i % 2 == 1 && b.get(i) == Some(&b'\n') && b[i - 1] == 0,
+        "utf-16le" => i.is_multiple_of(2) && b.get(i) == Some(&b'\n') && b.get(i + 1) == Some(&0),
+        "utf-16be" => !i.is_multiple_of(2) && b.get(i) == Some(&b'\n') && b[i - 1] == 0,
         _ => b[i] == b'\n',
     };
     let mut from = 0usize;
