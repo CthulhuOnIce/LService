@@ -117,13 +117,18 @@ async function terminalWhoami(page: Page, menu: string | null, args: string, out
   }
   const term = page.locator('.xterm:visible').last();
   await term.click();
-  // works in PowerShell and cmd alike, and writes plain ASCII
-  await page.keyboard.type(`cmd /c "whoami ${args} > ${out}"\n`);
-  await expect.poll(() => read(out), { timeout: 20_000 }).not.toBe('');
+  // keys typed while PowerShell is still starting can be dropped: clear the line and retry
+  await expect(async () => {
+    await page.keyboard.press('Control+C');
+    // works in PowerShell and cmd alike, and writes plain ASCII
+    await page.keyboard.type(`cmd /c "whoami ${args} > ${out}"\n`);
+    await expect.poll(() => read(out), { timeout: 5_000 }).not.toBe('');
+  }).toPass({ timeout: 45_000 });
   return read(out);
 }
 
 test('terminals run as the logged-in user, elevated, and as SYSTEM', async ({ page }) => {
+  test.setTimeout(180_000);
   await page.goto('/');
   const user = await terminalWhoami(page, null, '', `${OUT}\\ls-who-user.txt`);
   expect(user).toContain(me);

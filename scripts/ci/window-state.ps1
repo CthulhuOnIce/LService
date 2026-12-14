@@ -8,7 +8,7 @@ Add-Type -Namespace W -Name U -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a);
 public struct RECT { public int Left, Top, Right, Bottom; }
 '@
-$h = [W.U]::FindWindow($Class, $null)
+$h = [W.U]::FindWindow($Class, [NullString]::Value)
 if ($h -eq [IntPtr]::Zero) { '{"found":false}'; exit }
 $r = New-Object W.U+RECT; [void][W.U]::GetWindowRect($h, [ref]$r)
 $a = [uint32]0; [void][W.U]::GetWindowDisplayAffinity($h, [ref]$a)

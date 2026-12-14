@@ -62,8 +62,9 @@ impl Clip {
 
     /// Return a message only if the clipboard changed since the last call (or `set`).
     pub fn poll_changed(&mut self) -> Option<Value> {
-        let v = self.read()?;
-        let h = Sha256::digest(v.to_string().as_bytes()).to_vec();
+        let v = self.read();
+        // an empty clipboard has its own marker, so the first copy after it is a change
+        let h = v.as_ref().map(|v| Sha256::digest(v.to_string().as_bytes()).to_vec()).unwrap_or_else(|| vec![0]);
         if h == self.last_hash {
             return None;
         }
@@ -72,7 +73,7 @@ impl Clip {
         if first {
             return None; // don't push whatever was on the clipboard before we connected
         }
-        Some(v)
+        v
     }
 
     pub fn set(&mut self, text: Option<String>, image_b64: Option<String>, files: Option<Vec<String>>) -> anyhow::Result<()> {

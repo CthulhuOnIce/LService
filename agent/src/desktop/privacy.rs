@@ -134,7 +134,7 @@ mod linux {
 #[cfg(windows)]
 mod win {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
     use windows::core::w;
     use windows::Win32::Foundation::*;
     use windows::Win32::Graphics::Gdi::*;
@@ -144,6 +144,11 @@ mod win {
 
     static BLOCK: AtomicBool = AtomicBool::new(false);
     static THREAD: AtomicU32 = AtomicU32::new(0);
+    /// What the UI thread achieved for the last request: blanking windows up, hooks installed,
+    /// and a counter of handled requests so `set` can wait for the answer.
+    static BLANKED: AtomicUsize = AtomicUsize::new(0);
+    static HOOKED: AtomicBool = AtomicBool::new(false);
+    static APPLIED: AtomicUsize = AtomicUsize::new(0);
     const WM_APPLY: u32 = WM_APP + 1;
 
     #[derive(Default)]
@@ -259,6 +264,9 @@ mod win {
                             let _ = UnhookWindowsHookEx(h);
                         }
                     }
+                    BLANKED.store(windows.len(), Ordering::SeqCst);
+                    HOOKED.store(!hooks.is_empty(), Ordering::SeqCst);
+                    APPLIED.fetch_add(1, Ordering::SeqCst);
                     if !blank && !block {
                         break;
                     }
@@ -287,8 +295,23 @@ mod win {
             }
             let tid = THREAD.load(Ordering::Relaxed);
             if tid != 0 {
+                let seen = APPLIED.load(Ordering::SeqCst);
                 unsafe {
                     PostThreadMessageW(tid, WM_APPLY, WPARAM((blank as usize) | ((block as usize) << 1)), LPARAM(0))?;
+                }
+                // wait for the UI thread, so a screen that couldn't be blanked isn't reported as private
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while APPLIED.load(Ordering::SeqCst) == seen && std::time::Instant::now() < until {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                let (blanked, hooked) = (BLANKED.load(Ordering::SeqCst) > 0, HOOKED.load(Ordering::SeqCst));
+                if (blank && !blanked) || (block && !hooked) {
+                    let (b, k) = (blank && blanked, block && hooked);
+                    let _ = self.set(b, k);
+                    if blank && !blanked {
+                        anyhow::bail!("couldn't blank the screen: Windows refused to hide the black window from capture (needs Windows 10 version 2004 or later)");
+                    }
+                    anyhow::bail!("couldn't install the keyboard and mouse hooks that block local input");
                 }
             }
             if !blank && !block {
