@@ -7,7 +7,8 @@
   import { openMenu } from '../lib/menu.svelte';
   import { confirmDialog } from '../lib/dialog.svelte';
   import AppIcon from './AppIcon.svelte';
-  import { Power, Lock, Moon, RotateCcw, LogOut, Sun, SunMoon, Plus, MonitorOff, Wifi, WifiOff, Users, SquareTerminal, Search } from '@lucide/svelte';
+  import { Power, Lock, Moon, RotateCcw, LogOut, Sun, SunMoon, Plus, MonitorOff, Wifi, WifiOff, Users, SquareTerminal, Search, Folder, FileText, Zap } from '@lucide/svelte';
+  import { recent } from '../lib/recent.svelte';
 
   let actions = $state<AppSummary[]>([]);
   let active = $state<string[]>([]);
@@ -118,6 +119,24 @@
     </div>
   </section>
 
+  {#if recent.items.length}
+    <section>
+      <div class="sec-head row"><h2 class="grow">Recent</h2></div>
+      <div class="recent">
+        {#each recent.items.slice(0, 10) as r (r.kind + r.key)}
+          {@const Icon = r.kind === 'folder' ? Folder : r.kind === 'file' ? FileText : r.kind === 'terminal' ? SquareTerminal : Zap}
+          <button class="rc card" title={r.hint ? `${r.label} — ${r.hint}` : r.label} onclick={() => r.open()}>
+            <span class="ri k-{r.kind}"><Icon size={16} /></span>
+            <span class="rt">
+              <span class="ellipsis">{r.label}</span>
+              {#if r.hint}<span class="tiny dim ellipsis">{r.hint}</span>{/if}
+            </span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
   <section>
     <div class="sec-head row">
       <h2 class="grow">Your apps</h2>
@@ -179,6 +198,56 @@
   }
   .dot.off {
     background: var(--danger);
+  }
+  .recent {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-bottom: 22px;
+    scrollbar-width: thin;
+  }
+  .rc {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 210px;
+    padding: 9px 12px;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+  }
+  .rc:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .ri {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: var(--bg-3);
+    color: var(--dim);
+  }
+  .k-folder {
+    color: #d99a2b;
+  }
+  .k-file {
+    color: #8b5cf6;
+  }
+  .k-terminal {
+    color: #2fae73;
+  }
+  .k-action {
+    color: var(--accent);
+  }
+  .rt {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
   .stats {
     display: grid;

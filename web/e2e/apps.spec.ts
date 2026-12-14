@@ -241,8 +241,10 @@ test('command palette jumps to apps, paths and recent items', async ({ page }) =
   await page.keyboard.type(work);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/files\?path=/);
-  await expect(page.getByText('hello.txt')).toBeVisible();
+  await expect(page.locator('.crumbs').getByRole('button', { name: 'work' })).toBeVisible();
   await page.goto('/');
+  // Home lists it under Recent too
+  await expect(page.locator('.rc', { hasText: 'work' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Go to' }).click();
   await expect(box.locator('.group').first()).toHaveText('Recent');
   await page.keyboard.press('Escape');
