@@ -4,7 +4,7 @@ Self-hosted remote access to your own PCs from a browser. You get a remote deskt
 
 Open the PC's tailnet address on your phone or laptop, install it as an app named after the PC, and it opens like a native app. To manage several PCs, install one app per PC.
 
-> Status: pre-1.0. Linux and the web UI are tested end to end in CI. The Windows code is built and unit-tested on Windows CI runners but still needs testing on real hardware; see [docs/windows.md](docs/windows.md).
+> Status: pre-1.0. Linux and the web UI are tested end to end in CI. On Windows, CI installs the MSI and drives the real desktop of a logged-in session: screen capture, input, privacy mode, Ctrl+Alt+Del, terminals as user/admin/SYSTEM, self-update. Hardware encoders, several monitors, RDP sessions and sound still need testing on real hardware; see [docs/windows.md](docs/windows.md).
 
 ## Apps
 

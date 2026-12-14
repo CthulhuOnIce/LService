@@ -61,9 +61,23 @@ Uninstalling stops and removes the service and the firewall rules, and keeps you
 | The same on Linux under systemd, with the release signed by the `minisign` tool and a password-protected key exactly as `release.yml` signs | CI on `ubuntu-latest` |
 | The release build: `release.yml` builds all four binaries and the MSI; each is signed and verified with minisign as the publish job does; the Linux binary starts on a bare Debian image with only `libpulse0` | Manual run of `release.yml` (nothing published) |
 | The same install, restart and uninstall checks for a systemd system service (Linux) and a LaunchAgent (macOS) | CI on `ubuntu-latest` and `macos-latest` |
-| Session-user processes, DXGI capture, `SendInput`, hardware encoders, `SendSAS`, privacy mode, `tscon`, the setup dialog | **Not yet verified on real hardware.** Use the checklist below. |
+| **Desktop, in a real logged-in session** (the MSI-installed service on a GitHub `windows-latest` runner, Windows Server 2025, driven through the real web UI by `web/e2e-windows`): | |
+| The logged-in console session is listed as the default, attachable, with its user; its display is listed | CI |
+| The service starts the desktop helper in the user's session; the viewer streams the real screen (H.264 through openh264 on this GPU-less machine) | CI |
+| A click in the viewer lands on the same spot of the PC's screen; typed text arrives with its case (`SendInput`) | CI |
+| The "being viewed" indicator is on the PC's screen and excluded from capture | CI |
+| Privacy mode: a full-screen black window covers the PC's screen, excluded from capture, while the remote picture stays live; turning it off removes it | CI |
+| A clipboard change on the PC reaches the viewer | CI |
+| Ctrl+Alt+Del from the viewer (`SendSAS`) shows the secure desktop, the viewer captures it, and Escape returns | CI |
+| Terminals run as the logged-in user, as administrator (High integrity) and as SYSTEM; action apps run as the user; the drop folder is in the user's profile | CI |
+| The setup dialog (`setup --dialog`) shows the claim code and closes with Cancel | CI |
+| Hardware encoders (NVENC, Quick Sync, AMF, Media Foundation), several monitors, RDP and disconnected sessions with "bring to console" (`tscon`), PC sound, blocking the PC's own keyboard and mouse (it needs real, non-injected input), Windows 10/11 client editions, `tailscale serve` | **Not yet verified:** the runner has no GPU, one display, one console session, no audio device and no Tailscale. Use the checklist below. |
 
-CI runners have no interactive desktop, and the development container is Linux, so the desktop-related paths need a real PC. Please report results (or failures, with `%ProgramData%\LService\logs`) in an issue.
+Bugs these tests found and fixed: capital letters typed in the viewer arrived in lower case; the terminal's "Choose shell" menu (other shells, as administrator, as SYSTEM) never opened; the first copy on the PC after an empty clipboard wasn't sent; viewer statistics never appeared on a still screen; and Windows privacy mode could report "Private" without confirming the screen was blanked.
+
+To run the desktop test on your own PC: install the MSI, start `scripts\ci\input-probe.ps1`, then in `web` run `npx playwright test -c playwright.windows.config.ts`. It claims the service, so use a fresh install.
+
+Please report results from a real PC (or failures, with `%ProgramData%\LService\logs`) in an issue.
 
 ## Test checklist
 
